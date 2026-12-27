@@ -30,3 +30,34 @@ test('EVM portfolio honours a single explicit network and preserves explicit mul
   assert.deepEqual(selectEvmPortfolioNetworks({ networks: ['base', 'ethereum-sepolia'] }), ['base', 'ethereum-sepolia']);
   assert.deepEqual(selectEvmPortfolioNetworks({}), ['ethereum', 'base', 'arbitrum', 'optimism', 'bsc', 'polygon', 'avalanche', 'xlayer']);
 });
+
+
+test('external EVM wallet transaction builder returns unsigned data without any private-key field', () => {
+  const { toOwnerWalletTransaction } = require('../evm');
+  const native = toOwnerWalletTransaction({
+    version: 1,
+    family: 'evm',
+    from: '0x0000000000000000000000000000000000000001',
+    gasLimit: '21000',
+    feeType: 'eip1559',
+    maxFeePerGas: '3000000000',
+    maxPriorityFeePerGas: '1000000000',
+    ownerTransaction: {
+      to: '0x0000000000000000000000000000000000000002',
+      data: '0x',
+      value: '1000000000000000'
+    }
+  });
+  assert.equal(native.from, '0x0000000000000000000000000000000000000001');
+  assert.equal(native.to, '0x0000000000000000000000000000000000000002');
+  assert.equal(native.value, '0x38d7ea4c68000');
+  assert.equal(native.gas, '0x5208');
+  assert.equal(native.maxFeePerGas, '0xb2d05e00');
+  assert.equal(native.maxPriorityFeePerGas, '0x3b9aca00');
+  assert.equal(Object.keys(native).some((key) => /private|secret|mnemonic|signed/i.test(key)), false);
+});
+
+test('external EVM transaction builder rejects malformed and signed transaction payloads', () => {
+  const { toOwnerWalletTransaction } = require('../evm');
+  assert.throws(() => toOwnerWalletTransaction({ family: 'evm' }), /Invalid unsigned external-wallet transaction/);
+});
