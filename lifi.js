@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
 const { getProvider, getNetworkConfig, assertNetwork } = require('./evm');
-const { assertTransferAllowed, assertSpendReservationActive, assertRecipientAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, assertRecipientAllowed, recordAudit } = require('./guardrails');
 
 const API_BASE = 'https://li.quest/v1';
 const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000';
@@ -361,7 +361,7 @@ async function executeQuote(options) {
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'EXECUTE LI.FI ROUTE', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
   } else if (await ask('Type EXECUTE LI.FI ROUTE to broadcast: ') !== 'EXECUTE LI.FI ROUTE') throw new Error('LI.FI route cancelled');
-  assertSpendReservationActive(policyResult.reservationId, { walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol });
   sourceBroadcastAttempted = true;
   const sent = await wallet.sendTransaction({ ...tx, gasLimit });
   sourceReceipt = await sent.wait();
