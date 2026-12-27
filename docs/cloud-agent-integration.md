@@ -6,9 +6,13 @@ The repository includes serverless-compatible handlers for the read-only API, cl
 
 The read-only handler remains GET-only. Cloud EVM transfers use a prepared intent followed by a separate Sensitive Write finalizer, while signature-based owner approval remains available as an alternative. The intent binds the immutable payload hash, summary hash, combined approval hash, policy hash, one-time nonce, owner identity and expiry. Transfers fail closed when the wallet policy is missing or changes before broadcast.
 
-## Muse workspace storage
+## Muse runtime and remote signer separation
 
-For installation in Muse.ai cloud, use the persistent workspace rather than the default `~/.agent-wallet-system` path. Follow [the Muse cloud installation guide](INSTALL-MUSE-CLOUD.md). It installs the repository inside the workspace and uses `scripts/muse-cli.sh` to redirect the encrypted wallet store, policy file and audit log into `$HOME/workspace/.agent-wallet-system/` (or the explicitly configured `MUSE_WORKSPACE_DIR`). Do not invoke the raw CLI without the helper unless all three storage variables are exported in that shell.
+Muse is only the agent runtime and Custom Connector client. **Do not clone this repository, generate a wallet, or store wallet material in the Muse workspace.** Run the Agent Wallet System transaction backend on a separate VPS/private cloud host controlled by the wallet operator. That backend owns the encrypted wallet store and performs EVM signing and broadcast itself after the Muse Sensitive Write finalizer is invoked.
+
+The Muse workspace contains only the OpenAPI connector and its opaque API bearer credential in Muse Secure Credentials Store. It must never contain the wallet private key, recovery phrase, wallet-store password, encrypted wallet file, signer logs or signing service credentials. The user does not connect a browser wallet or sign every transaction. Muse Sentinel's Allow once / Deny decision is the action-authorization gate; the remote Agent Wallet System signer signs the transaction with its own agent wallet after the intent, summary, policy and expiry checks pass.
+
+Follow [the remote Muse signer integration guide](INSTALL-MUSE-CLOUD.md). The repository contains handler code and integration interfaces, not a turnkey hosted backend or one-command deployment package.
 
 ## API surface
 
@@ -158,14 +162,12 @@ The following example shows the intended composition. It is a wiring example, no
 const {
   transactionIntents,
   createEvmIntentCallbacks,
-  createAgentTransactionHandler,
-  createOwnerApprovalHandler
+  createAgentTransactionHandler
 } = require('./index');
 
 const {
   createDynamoDbIntentStore,
-  createTransactionIntentService,
-  createEvmApprovalVerifier
+  createTransactionIntentService
 } = transactionIntents;
 
 const store = createDynamoDbIntentStore({
@@ -179,6 +181,9 @@ const store = createDynamoDbIntentStore({
 });
 
 const evmCallbacks = createEvmIntentCallbacks({
+  // This signer instance can access exactly one agent wallet.
+  allowedWallets: ['muse-sepolia'],
+  // Resolve the wallet-store master password only inside this remote backend.
   getPassword: async ({ walletName, network, purpose }) =>
     secretProvider.getWalletStorePassword({ walletName, network, purpose })
 });
@@ -190,10 +195,9 @@ const service = createTransactionIntentService({
   execute: evmCallbacks.execute,
   revalidatePolicy: evmCallbacks.revalidatePolicy,
   releaseReservations: evmCallbacks.releaseReservations,
-  verifyApproval: createEvmApprovalVerifier({
-    resolveOwnerAddress: async (ownerIdentity) =>
-      ownerIdentityProvider.resolveEvmAddress(ownerIdentity)
-  })
+  // Muse authorization is supplied by the Sensitive Write invocation.
+  // Keep EIP-191 owner-wallet approval disabled on this Muse-only service.
+  verifyApproval: async () => false
 });
 
 exports.agent = createAgentTransactionHandler({
@@ -202,11 +206,7 @@ exports.agent = createAgentTransactionHandler({
   agentIdentity: 'muse-cloud-agent'
 });
 
-exports.owner = createOwnerApprovalHandler({
-  service,
-  authenticateOwner: async (event) =>
-    ownerIdentityProvider.authenticateOwnerSession(event)
-});
+// Do not expose createOwnerApprovalHandler() on the Muse-only API.
 ```
 
 Install/inject AWS SDK v3 DynamoDB document-client command constructors in the deployment package. The package does not bundle AWS infrastructure or the AWS SDK. The agent and owner routes should be separate API Gateway integrations (or separate functions) with independent authentication: the agent uses its high-entropy bearer token, while the owner endpoint uses an owner session/JWT/WebAuthn authorizer. Do not pass an owner session token to the agent model.
@@ -219,7 +219,7 @@ Any execution error without an explicit `broadcastAttempted: false` marker is tr
 
 ## Muse connector setup
 
-Use openapi/muse-connector.yaml as the connector contract; it exposes only intent preparation, intent status, and the final Sensitive Write operation. The broader openapi/agent-api.yaml file remains the complete backend API contract. Deploy the agent handler behind HTTPS with a unique high-entropy bearer token and configure that credential in Muse's Secure Credentials Store; never paste it into chat. Ask Muse to create a custom API connector using the deployed OpenAPI URL or provide the OpenAPI document through the platform's submission flow. Verify that the finalizer operation is shown to Muse as Sensitive Write and asks for permission every time before using a funded wallet. Test first with Ethereum Sepolia and a restrictive recipient allowlist. The repository has no hosted endpoint by default: a serverless deployment and persistent wallet/policy storage still need to be provisioned and configured.
+Use openapi/muse-connector.yaml as the connector contract; it exposes only intent preparation, intent status and the final Sensitive Write operation. The signer backend must run outside the Muse workspace, keep the encrypted wallet and password-provider integration on its own persistent host, and construct createEvmIntentCallbacks() with an explicit allowedWallets list. Muse stores only the connector credential in Secure Credentials Store. The user does not sign the Ethereum transaction: the backend signs it with the agent wallet after the Sensitive Write request is allowed. Do not expose the EIP-191 owner-signature routes in the Muse-only service. The repository has no hosted endpoint or turnkey infrastructure deployment by default; configure and test the remote backend before connecting Muse.
 
 ## Current limitations and next milestone
 
