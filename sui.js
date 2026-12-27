@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -124,7 +124,7 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     const { ask } = require('./wallet-store');
     if (await ask('Type SEND SUI to broadcast this transaction: ') !== 'SEND SUI') throw new Error('Transaction cancelled');
   }
-  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `sui-${config.network}`, asset: 'SUI' });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `sui-${config.network}`, asset: 'SUI' });
   const result = await client.signAndExecuteTransaction({ signer, transaction: tx, include: { effects: true, balanceChanges: true } });
   const executed = result.Transaction ?? result.FailedTransaction;
   if (!executed || !executed.status?.success) throw new Error(`Sui transfer failed: ${executed?.status?.error?.message || 'unknown execution failure'}`);
