@@ -1,0 +1,5 @@
+name: "agent_wallet_system"
+title: "Agent Wallet System"
+description: "Use the Agent Wallet System playbook to inspect wallet architecture, review supported chain operations, prepare transaction details, and respect Muse's wallet-integration permissions. This skill does not create, unlock, or sign with a wallet."
+category: "Finance and crypto"
+include_in_prompt: false
