@@ -195,7 +195,7 @@ const wallet = createAgentAdapter({
   getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
 
   // Implement this with the agent host's secure local secret manager.
-  getPassword: async ({ purpose }) => secureSecretStore.get('agent-wallet-system-master', purpose),
+  getPassword: async () => secureSecretStore.get('agent-wallet-system-master'),
 
   // Display the exact action prompt to the user and return true only on approval.
   confirm: async ({ phrase, prompt, details }) => userApproval.request({ phrase, prompt, details })
