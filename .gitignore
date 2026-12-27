@@ -6,3 +6,9 @@ node_modules/
 *.lock
 coverage/
 .DS_Store
+
+# Local wallet secrets and policy data
+wallets.enc
+*.enc
+policy.json
+audit.log
