@@ -25,6 +25,47 @@ const ERC20_ABI = [
   'function approve(address,uint256) returns (bool)'
 ];
 
+// LI.FI Diamond and Permit2Proxy addresses from LI.FI's published deployments/*.json.
+// Unknown networks fail closed until their deployment is reviewed and added here.
+const LIFI_DEPLOYMENTS = Object.freeze({
+  ethereum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  'ethereum-sepolia': { diamond: '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5', permit2: '0xBC2fEd259E6868c85987EDe6bCD2b1C3B9b3C4Bd' },
+  bsc: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  polygon: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  base: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  arbitrum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  optimism: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  avalanche: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  xlayer: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
+  ink: { diamond: '0x864b314D4C5a0399368609581d3E8933a63b9232', permit2: '0xAF39813d05CB1667c91A830E634bD7C7274199Cf' },
+  robinhood: { diamond: '0xB477751B76CF82d00a686A1232f5fCD772414Af3', permit2: '0x60f93734a7555ab6dAa272afA0C5FedFc4062fba' }
+});
+
+function getLifiDeployment(network) {
+  const deployment = LIFI_DEPLOYMENTS[String(network || '').toLowerCase()];
+  if (!deployment) throw new Error('LI.FI execution is not enabled: no reviewed contract deployment for ' + network);
+  return deployment;
+}
+
+function assertTrustedLifiTarget(network, target) {
+  const deployment = getLifiDeployment(network);
+  if (!ethers.isAddress(target) || ethers.getAddress(target) !== ethers.getAddress(deployment.diamond)) {
+    throw new Error('LI.FI transaction target is not the trusted Diamond deployment for ' + network);
+  }
+  return true;
+}
+
+function assertTrustedApprovalSpender(network, spender) {
+  const deployment = getLifiDeployment(network);
+  if (!ethers.isAddress(spender)) throw new Error('LI.FI returned an invalid token approval spender');
+  const candidate = ethers.getAddress(spender).toLowerCase();
+  const trusted = [deployment.diamond, deployment.permit2].map((address) => ethers.getAddress(address).toLowerCase());
+  if (!trusted.includes(candidate)) {
+    throw new Error('LI.FI approval spender is not a trusted spender deployment for ' + network);
+  }
+  return true;
+}
+
 async function apiRequest(path, params = {}, options = {}) {
   const url = new URL(`${API_BASE}${path}`);
   for (const [key, value] of Object.entries(params)) {
@@ -97,8 +138,15 @@ async function getQuote(options) {
 async function approveIfRequired({ wallet, provider, quote, network, walletName, options }) {
   const tokenAddress = quote.action?.fromToken?.address;
   if (!tokenAddress || tokenAddress.toLowerCase() === NATIVE_TOKEN || tokenAddress.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') return;
-  const spender = quote.estimate?.approvalAddress || quote.estimate?.allowanceAddress;
-  if (!spender || !ethers.isAddress(spender)) throw new Error('LI.FI did not return a valid approval spender; refusing token execution');
+  const spender = quote.estimate?.approvalAddress;
+  if (!spender || !ethers.isAddress(spender)) throw new Error('LI.FI did not return estimate.approvalAddress; refusing token execution');
+  assertTrustedApprovalSpender(network, spender);
+  const [tokenCode, spenderCode] = await Promise.all([
+    provider.getCode(tokenAddress),
+    provider.getCode(spender)
+  ]);
+  if (tokenCode === '0x') throw new Error('LI.FI input token has no contract code on the source network');
+  if (spenderCode === '0x') throw new Error('LI.FI approval spender has no contract code on the source network');
   const token = new ethers.Contract(tokenAddress, ERC20_ABI, wallet);
   const amount = BigInt(quote.action.fromAmount);
   const current = await token.allowance(wallet.address, spender);
@@ -135,6 +183,8 @@ async function executeQuote(options) {
   if (BigInt(fresh.action.fromAmount) !== BigInt(original.request.fromAmount)) throw new Error('Fresh quote input amount does not match the requested amount');
   const request = fresh.transactionRequest;
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
+  assertTrustedLifiTarget(fromConfig.network, request.to);
+  if (await provider.getCode(request.to) === '0x') throw new Error('LI.FI Diamond target has no contract code on the source network');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
   const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
@@ -159,7 +209,8 @@ async function executeQuote(options) {
   if (await provider.getBalance(wallet.address) < tx.value + estimatedFee) throw new Error('Insufficient native balance for route value and gas');
   const details = {
     provider: 'LI.FI', network: fromConfig.network, destinationNetwork: toConfig.network,
-    from: wallet.address, to: request.to, recipient: fresh.action.toAddress,
+    from: wallet.address, to: request.to, approvalSpender: fresh.estimate?.approvalAddress || null,
+    recipient: fresh.action.toAddress,
     inputToken: fresh.action.fromToken?.symbol || fresh.action.fromToken?.address,
     outputToken: fresh.action.toToken?.symbol || fresh.action.toToken?.address,
     inputAmount: original.inputAmount, expectedOutput: fresh.estimate.toAmount,
@@ -180,7 +231,7 @@ async function executeQuote(options) {
     expectedOutput: fresh.estimate.toAmount, minimumOutput: fresh.estimate.toAmountMin,
     status: sameChain ? 'confirmed' : 'source-confirmed-destination-pending'
   };
-  recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: original.sourceNetwork, asset: details.inputToken, amount: original.inputAmount, to: request.to, txHash: sent.hash, status: result.status });
+  recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: original.sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, status: result.status });
   return result;
 }
 
@@ -191,4 +242,7 @@ async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
   return apiRequest('/status', { txHash, fromChain: from.chainId.toString(), toChain: to?.chainId.toString() }, options);
 }
 
-module.exports = { NATIVE_TOKEN, getQuote, executeQuote, getStatus };
+module.exports = {
+  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, assertTrustedLifiTarget,
+  assertTrustedApprovalSpender, getQuote, executeQuote, getStatus
+};
