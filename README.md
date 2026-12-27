@@ -1,97 +1,112 @@
-# Agent Wallet System (EVM/Base/Solana)
+# Agent Wallet System v2.0.0
 
-A high-security, automated wallet management and decentralized finance (DeFi) integration framework for AI Agents on EVM-compatible chains (specifically Base Mainnet) and Solana.
+Encrypted wallet engine and agent-facing transaction toolkit for EVM networks and Solana.
 
-## Key Features
+## Upgrade highlights
 
-- **Encrypted Storage**: Secure handling of private keys and mnemonics using AES-256-GCM via `wallet-store.js`. No `.env` required if using the encrypted store.
-- **Multi-Chain Support**: Native support for EVM (Base, Ethereum, etc.) and Solana ecosystems.
-- **Autonomous DeFi**: Built-in Uniswap V2-compatible swap engine for automated asset management with custom contract support.
-- **Headless Architecture**: Optimized for CLI-based agent interactions and automated execution.
+- Versioned AES-256-GCM wallet storage with backward-compatible reads of the previous encrypted-store format.
+- Atomic writes, owner-only POSIX permissions, symlink checks, a process lock, wallet-name validation and no-overwrite protection.
+- Configurable encrypted-store path through \`AGENT_WALLET_STORE\`.
+- EVM chain-ID verification, native and ERC-20 transfers, gas estimates, balance checks and read-only contract simulation.
+- Swap quote and minimum-output preview before approval or swap confirmation; exact-amount token approvals; bounded slippage with a 1% default.
+- Solana native SOL and classic SPL token transfers with simulation, fee/rent checks and exact typed confirmation.
+- Solana SDK updated to web3.js v3 and the compatible \`@solana-program/token\` client.
+- Interactive CLI, explicit recovery export, automated tests and GitHub Actions CI.
 
-## Core Components
+## Requirements
 
-| File | Description |
-| :--- | :--- |
-| `wallet-store.js` | Advanced encryption layer for secure credential persistence. |
-| `evm.js` | Core EVM logic: balance monitoring, transaction building, and RPC interactions. |
-| `solana.js` | Transaction orchestration for the Solana network. |
-| `uniswap-swap.js` | Autonomous token swap module with **multi-DEX (custom router)** and encrypted wallet support. |
-| `generate.js` | Deterministic wallet generation utility. |
+- Node.js 22 or newer.
+- Dependencies are pinned in \`package.json\`.
 
-## Advanced Customization: Custom Contracts
+\`\`\`bash
+npm install
+npm run test:all
+\`\`\`
 
-The `uniswap-swap.js` module is designed to be extensible. You can override the default Base Mainnet Uniswap V2 router and token addresses to interact with any V2-compatible DEX on any EVM chain.
+## Wallet store
 
-### Integration Example (JavaScript)
-```javascript
-const { swap } = require('./uniswap-swap');
+The default location remains compatible with the previous OpenClaw installation:
 
-async function runCustomSwap() {
-  await swap({
-    amountIn: '5.0',
-    routerAddress: '0x...', // Target DEX Router (e.g., SushiSwap, PancakeSwap V2)
-    tokenIn: '0x...',       // Source Token Address
-    tokenOut: '0x...',      // Destination Token Address
-    rpcUrl: 'https://...',  // Target Chain RPC
-    walletName: 'agent-01',
-    password: 'secure-vault-password'
-  });
-}
-```
+\`\`\`text
+~/.openclaw/skills/web3/wallets.enc
+\`\`\`
 
-### Key Parameters
-- `routerAddress`: The contract address of the Uniswap V2-compatible router.
-- `tokenIn` / `tokenOut`: ERC20 token addresses for the swap pair.
-- `rpcUrl`: The JSON-RPC endpoint for the target blockchain network.
-- `slippageBps`: Slippage tolerance in basis points (e.g., `100` for 1%).
+Set \`AGENT_WALLET_STORE\` to use another path. The store uses AES-256-GCM with scrypt key derivation. The original store format remains readable and is upgraded to the new format when a wallet is next saved. The password must be at least 12 characters when creating or saving a wallet.
 
-## Setup & Usage
+Generate wallets:
 
-### 1. Security & Wallet Management
-The system supports both environment variables and an Encrypted Store for managing sensitive credentials.
+\`\`\`bash
+node generate.js treasury-evm
+node generate-solana.js treasury-sol
+\`\`\`
 
-**Encrypted Store Usage (Recommended):**
-1. Generate/Save your wallet identity using the `generate.js` utility.
-2. Access the wallet by providing the `walletName` and the decryption password.
+To show recovery material after entering the password and the explicit export phrase:
 
-### 2. Autonomous Token Swapping
-The `uniswap-swap.js` module orchestrates token approvals, price quotes, and trade execution with configurable slippage protection.
+\`\`\`bash
+node recovery.js treasury-evm
+node recovery.js treasury-sol
+\`\`\`
 
-```bash
-# Method 1: Environment-based execution
-node uniswap-swap.js 0.1
+The recovery command intentionally prints secret material only after the user types \`EXPORT RECOVERY\`. Run it only in a trusted local terminal and store the recovery material offline.
 
-# Method 2: Encrypted Store-based execution (Secured)
-node uniswap-swap.js [AMOUNT] [WALLET_NAME] [PASSWORD]
-```
+## CLI
 
-**Advanced Customization:**
-The `swap` function can be imported into other scripts for custom DeFi workflows, allowing for specific router and token pair configurations.
+Read EVM balance:
 
-```javascript
-const { swap } = require('./uniswap-swap');
+\`\`\`bash
+node wallet-cli.js evm balance treasury-evm base
+\`\`\`
 
-swap({
-  amountIn: '1.0',
-  routerAddress: '0x...', // Custom Router (V2 compatible)
-  tokenIn: '0x...',       // Input Token Address
-  tokenOut: '0x...',      // Output Token Address
-  walletName: 'agent-1',
-  password: 'decryption-password'
-});
-```
+Send native asset or ERC-20:
 
-### 3. Prerequisites
-- Node.js 18 or higher
-- Dependencies: `ethers`, `dotenv`
+\`\`\`bash
+node wallet-cli.js evm send-native treasury-evm base 0xRecipient... 0.01
+node wallet-cli.js evm send-token treasury-evm base 0xToken... 25.5
+\`\`\`
 
-## Security Protocol
+Swap using a V2-compatible router:
 
-- **Credential Integrity**: Private keys and mnemonics are never logged or stored in plaintext.
-- **Transaction Reliability**: DeFi operations are optimized for Base Mainnet to ensure high success rates for automated payloads.
-- **Permission Management**: It is recommended to use dedicated wallets with scoped permissions for automated agents.
+\`\`\`bash
+node wallet-cli.js evm swap treasury-evm base 0xInputToken... 10.25
+\`\`\`
 
----
+Read Solana balance or send SOL/SPL:
+
+\`\`\`bash
+node wallet-cli.js solana balance treasury-sol devnet
+node wallet-cli.js solana send treasury-sol devnet RecipientBase58... 0.05
+node wallet-cli.js solana send-token treasury-sol devnet MintBase58... RecipientBase58... 12.5
+\`\`\`
+
+Passwords are prompted locally and hidden; never pass them as command-line arguments or environment variables.
+
+## EVM networks
+
+Supported networks: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum One and Optimism. The provider checks the returned chain ID before signing. RPC URLs can be overridden with \`ETHEREUM_RPC_URL\`, \`BSC_RPC_URL\`, \`POLYGON_RPC_URL\`, \`BASE_RPC_URL\`, \`ARBITRUM_RPC_URL\`, and \`OPTIMISM_RPC_URL\`.
+
+## Swaps
+
+\`uniswap-swap.js\` implements the V2-compatible \`swapExactTokensForETH\` route. The helper supports wrapped-native output only. The Base router default from the previous project is retained; other chains require an explicit verified router. Input token address is always explicit.
+
+The quote, minimum output, slippage, wallet, router and estimated gas are shown before approvals. An approval, if needed, is limited to the exact input amount and requires a separate \`APPROVE\` confirmation. Swap execution requires a separate \`SWAP\` confirmation.
+
+Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). This helper does not protect against MEV, sandwich attacks, or malicious token/router contracts.
+
+## Solana
+
+The Solana side uses \`@solana/web3.js\` v3 with \`@solana-program/token\`. It supports SOL transfers and classic SPL Token transfers. Token-2022 extensions and transfer-hook mints are not supported by this version. RPC URLs can be overridden with \`SOLANA_MAINNET_RPC_URL\`, \`SOLANA_DEVNET_RPC_URL\`, and \`SOLANA_TESTNET_RPC_URL\`.
+
+## Security model and limitations
+
+- Private keys and recovery data are encrypted at rest and are not printed during ordinary wallet generation or transfer operations.
+- A dedicated recovery command requires explicit confirmation before displaying secret material.
+- Atomic store writes, a lock file, symlink checks, wallet-name validation, and owner-only POSIX permissions reduce common local file risks.
+- Transaction amounts use decimal strings and integer arithmetic.
+- EVM chain IDs, contract bytecode, balances and gas estimates are checked before signing.
+- Solana transactions are simulated and fee/rent balances checked before signing.
+- A simulation or quote is not a guarantee of execution success; RPC responses and on-chain state can change.
+- The project has not undergone an independent security audit. Use isolated wallets with limited balances.
+
 ## License
-This project is licensed under the [MIT License](LICENSE).
+
+MIT.

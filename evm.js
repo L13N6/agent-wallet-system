@@ -1,59 +1,165 @@
+'use strict';
+
 const { ethers } = require('ethers');
 const { loadWallet } = require('./wallet-store');
+const { parseUnitsExact } = require('./lib/amounts');
 
-const RPC = {
-  ethereum: 'https://eth.llamarpc.com',
-  bsc: 'https://bsc-dataseed.binance.org',
-  polygon: 'https://polygon-rpc.com',
-  base: 'https://mainnet.base.org',
-  arbitrum: 'https://arb1.arbitrum.io/rpc',
-  optimism: 'https://mainnet.optimism.io'
-};
+const NETWORKS = Object.freeze({
+  ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com' },
+  bsc: { chainId: 56n, symbol: 'BNB', rpcEnv: 'BSC_RPC_URL', rpc: 'https://bsc-dataseed.binance.org' },
+  polygon: { chainId: 137n, symbol: 'POL', rpcEnv: 'POLYGON_RPC_URL', rpc: 'https://polygon-rpc.com' },
+  base: { chainId: 8453n, symbol: 'ETH', rpcEnv: 'BASE_RPC_URL', rpc: 'https://mainnet.base.org' },
+  arbitrum: { chainId: 42161n, symbol: 'ETH', rpcEnv: 'ARBITRUM_RPC_URL', rpc: 'https://arb1.arbitrum.io/rpc' },
+  optimism: { chainId: 10n, symbol: 'ETH', rpcEnv: 'OPTIMISM_RPC_URL', rpc: 'https://mainnet.optimism.io' }
+});
 
-function getProvider(network) {
-  if (!RPC[network]) throw new Error(`Network '${network}' tidak dikenal`);
-  return new ethers.JsonRpcProvider(RPC[network]);
+const ERC20_ABI = [
+  'function balanceOf(address) view returns (uint256)',
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)',
+  'function transfer(address,uint256) returns (bool)'
+];
+
+function getNetworkConfig(network) {
+  const config = NETWORKS[String(network || '').toLowerCase()];
+  if (!config) throw new Error("Unsupported EVM network '" + network + "'");
+  return config;
 }
 
-// Cek balance - Mengambil walletName & password untuk derivasi address
-async function getBalance(walletName, password, network) {
+function getProvider(network, rpcUrl) {
+  const config = getNetworkConfig(network);
+  return new ethers.JsonRpcProvider(rpcUrl || process.env[config.rpcEnv] || config.rpc);
+}
+
+async function assertNetwork(provider, network) {
+  const expected = getNetworkConfig(network).chainId;
+  const actual = (await provider.getNetwork()).chainId;
+  if (actual !== expected) throw new Error('RPC chain mismatch: expected ' + expected + ', received ' + actual);
+  return actual;
+}
+
+function getSigner(walletName, password, provider) {
   const data = loadWallet(walletName, password);
+  if (data.chain && data.chain !== 'evm') throw new Error("Wallet '" + walletName + "' is not an EVM wallet");
+  return new ethers.Wallet(data.privateKey, provider);
+}
+
+async function getBalance(walletName, password, network = 'base') {
   const provider = getProvider(network);
-  const wallet = new ethers.Wallet(data.privateKey, provider);
+  await assertNetwork(provider, network);
+  const wallet = getSigner(walletName, password, provider);
   const balance = await provider.getBalance(wallet.address);
-  
-  // Mencetak ke konsol untuk CLI
-  console.log(`Address: ${wallet.address}`);
-  console.log(`Balance: ${ethers.formatEther(balance)} ETH/Native`);
-  
-  return { address: wallet.address, balance: ethers.formatEther(balance) };
+  const config = getNetworkConfig(network);
+  return { address: wallet.address, network, balance: ethers.formatEther(balance), symbol: config.symbol };
 }
 
-// Mint/Swap/Interact intent: Hanya membuat data transaksi mentah
 async function buildContractTx(walletAddress, network, contractAddress, abi, method, params = []) {
+  if (!ethers.isAddress(walletAddress) || !ethers.isAddress(contractAddress)) throw new Error('Invalid wallet or contract address');
   const provider = getProvider(network);
+  const chainId = await assertNetwork(provider, network);
   const contract = new ethers.Contract(contractAddress, abi, provider);
-  
+  if (typeof contract[method] !== 'function') throw new Error('Contract method not found: ' + method);
   const txRequest = await contract[method].populateTransaction(...params, { from: walletAddress });
-
-  const baseTx = {
-    to: txRequest.to,
-    data: txRequest.data,
-    value: txRequest.value ? ethers.formatUnits(txRequest.value, 0) : '0',
-    chainId: (await provider.getNetwork()).chainId,
-    type: txRequest.type || 2,
+  const request = { ...txRequest, from: ethers.getAddress(walletAddress) };
+  await provider.call(request);
+  const gasLimit = await provider.estimateGas(request);
+  return {
+    to: request.to,
+    data: request.data,
+    value: request.value ? request.value.toString() : '0',
+    chainId: chainId.toString(),
+    gasLimit: gasLimit.toString()
   };
-  
-  return baseTx;
 }
 
-// Read-only contract call (view/pure functions)
 async function callContractReadOnly(network, contractAddress, abi, method, params = []) {
+  if (!ethers.isAddress(contractAddress)) throw new Error('Invalid contract address');
   const provider = getProvider(network);
+  await assertNetwork(provider, network);
   const contract = new ethers.Contract(contractAddress, abi, provider);
-  
-  const result = await contract[method](...params);
-  return result;
+  if (typeof contract[method] !== 'function') throw new Error('Contract method not found: ' + method);
+  return contract[method](...params);
 }
 
-module.exports = { getBalance, buildContractTx, callContractReadOnly, getProvider };
+async function confirm(options, phrase, prompt) {
+  if (typeof options.confirm === 'function') {
+    if (await options.confirm({ phrase, prompt }) !== true) throw new Error('Transaction cancelled');
+    return;
+  }
+  const { ask } = require('./wallet-store');
+  if (await ask(prompt + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
+}
+
+async function transferNative(walletName, password, toAddress, amount, network = 'base', options = {}) {
+  if (!ethers.isAddress(toAddress)) throw new Error('Invalid recipient address');
+  const config = getNetworkConfig(network);
+  const provider = getProvider(network, options.rpcUrl);
+  await assertNetwork(provider, network);
+  const wallet = getSigner(walletName, password, provider);
+  const value = parseUnitsExact(amount, 18);
+  const request = { to: ethers.getAddress(toAddress), value };
+  const gasEstimate = await provider.estimateGas({ ...request, from: wallet.address });
+  const gasLimit = gasEstimate * 120n / 100n;
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('RPC did not return a usable gas price');
+  const estimatedFee = gasLimit * feePerGas;
+  if (await provider.getBalance(wallet.address) < value + estimatedFee) {
+    throw new Error('Insufficient native balance for amount and gas');
+  }
+
+  console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
+  console.log('From: ' + wallet.address);
+  console.log('To: ' + request.to);
+  console.log('Amount: ' + amount + ' ' + config.symbol);
+  console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
+  await confirm(options, 'SEND', 'Review the transfer details');
+  const tx = await wallet.sendTransaction({ ...request, gasLimit });
+  const receipt = await tx.wait();
+  if (!receipt || receipt.status !== 1) throw new Error('Native transfer failed on-chain');
+  return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
+}
+
+async function transferToken(walletName, password, tokenAddress, toAddress, amount, network = 'base', options = {}) {
+  if (!ethers.isAddress(tokenAddress) || !ethers.isAddress(toAddress)) throw new Error('Invalid token or recipient address');
+  const config = getNetworkConfig(network);
+  const provider = getProvider(network, options.rpcUrl);
+  await assertNetwork(provider, network);
+  const wallet = getSigner(walletName, password, provider);
+  if (await provider.getCode(tokenAddress) === '0x') throw new Error('Token address has no contract code on the selected chain');
+
+  const token = new ethers.Contract(tokenAddress, ERC20_ABI, wallet);
+  const [decimals, symbol, balance] = await Promise.all([
+    token.decimals(),
+    token.symbol().catch(() => 'TOKEN'),
+    token.balanceOf(wallet.address)
+  ]);
+  if (!Number.isInteger(Number(decimals)) || Number(decimals) > 36) throw new Error('Unsupported token decimals');
+  const value = parseUnitsExact(amount, Number(decimals));
+  if (balance < value) throw new Error('Insufficient token balance');
+  const recipient = ethers.getAddress(toAddress);
+
+  const callResult = await token.transfer.staticCall(recipient, value);
+  if (callResult === false) throw new Error('Token contract rejected the transfer during preflight');
+  const gasEstimate = await token.transfer.estimateGas(recipient, value);
+  const gasLimit = gasEstimate * 120n / 100n;
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('RPC did not return a usable gas price');
+  const estimatedFee = gasLimit * feePerGas;
+  if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for gas');
+
+  console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
+  console.log('From: ' + wallet.address);
+  console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
+  console.log('To: ' + recipient);
+  console.log('Amount: ' + amount + ' ' + symbol);
+  console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
+  await confirm(options, 'SEND', 'Review the token transfer');
+  const tx = await token.transfer(recipient, value, { gasLimit });
+  const receipt = await tx.wait();
+  if (!receipt || receipt.status !== 1) throw new Error('Token transfer failed on-chain');
+  return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
+}
+
+module.exports = { NETWORKS, getNetworkConfig, getProvider, assertNetwork, getBalance, buildContractTx, callContractReadOnly, transferNative, transferToken };
