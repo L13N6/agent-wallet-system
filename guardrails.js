@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 
@@ -36,15 +37,26 @@ function readAuditLog(limit = Number.POSITIVE_INFINITY) {
   }
 }
 
-function recordAudit(event) {
-  const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
-  ensurePrivateDirectory(filePath);
-  const allowed = ['type', 'walletName', 'network', 'asset', 'amount', 'to', 'txHash', 'status', 'fee', 'operation'];
+const SPEND_EVENT_TYPES = new Set(['transfer.broadcast', 'swap.broadcast', 'bridge.broadcast']);
+const RESERVATION_TTL_MS = 30 * 60 * 1000;
+const POLICY_LOCK_TIMEOUT_MS = 10000;
+
+function makeAuditRecord(event) {
+  const allowed = [
+    'type', 'walletName', 'network', 'asset', 'amount', 'to', 'txHash',
+    'status', 'fee', 'operation', 'reservationId', 'expiresAt'
+  ];
   const safe = { at: new Date().toISOString() };
   for (const key of allowed) {
     const value = event?.[key];
     if (typeof value === 'string' || typeof value === 'number') safe[key] = String(value).slice(0, 256);
   }
+  return safe;
+}
+
+function appendAuditUnlocked(safe) {
+  const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
+  ensurePrivateDirectory(filePath);
   const noFollow = process.platform === 'win32' ? 0 : (fs.constants.O_NOFOLLOW || 0);
   const fd = fs.openSync(filePath, fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_WRONLY | noFollow, 0o600);
   try {
@@ -52,7 +64,121 @@ function recordAudit(event) {
     fs.writeFileSync(fd, JSON.stringify(safe) + '\n', 'utf8');
     fs.fsyncSync(fd);
   } finally { fs.closeSync(fd); }
-  return safe;
+}
+
+function withPolicyLock(callback) {
+  const auditPath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
+  ensurePrivateDirectory(auditPath);
+  const lockPath = auditPath + '.policy.lock';
+  const deadline = Date.now() + POLICY_LOCK_TIMEOUT_MS;
+  const sleepCell = new Int32Array(new SharedArrayBuffer(4));
+  let fd;
+  while (!fd) {
+    try {
+      fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), 'utf8');
+      fs.fsyncSync(fd);
+    } catch (error) {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} fd = undefined; }
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        const stat = fs.lstatSync(lockPath);
+        if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Wallet policy lock must be a regular file');
+        const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+        let alive = true;
+        try { process.kill(Number(lock.pid), 0); }
+        catch (probeError) { alive = probeError.code === 'EPERM'; }
+        if (!alive && Date.now() - Number(lock.createdAt || 0) > 1000) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch (lockError) {
+        if (lockError.code === 'ENOENT') continue;
+        if (lockError.code !== undefined) throw lockError;
+      }
+      if (Date.now() >= deadline) throw new Error('Wallet policy is busy in another process; refusing to bypass the spending limit');
+      Atomics.wait(sleepCell, 0, 0, 20);
+    }
+  }
+  try { return callback(); }
+  finally {
+    try { fs.closeSync(fd); } catch (_) {}
+    try { fs.unlinkSync(lockPath); } catch (_) {}
+  }
+}
+
+function sameSpendKey(left, right) {
+  return left.walletName === right.walletName &&
+    left.network === right.network && left.asset === right.asset;
+}
+
+function sumDailySpend(history, details, startMs, now) {
+  const broadcasts = history.filter((event) =>
+    SPEND_EVENT_TYPES.has(event.type) && event.status !== 'failed' &&
+    sameSpendKey(event, details) && Date.parse(event.at) >= startMs
+  );
+  const used = broadcasts.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);
+  const committed = new Set(broadcasts.map((event) => event.reservationId).filter(Boolean));
+  const pending = history.filter((event) =>
+    event.type === 'spend.reserved' && sameSpendKey(event, details) &&
+    Date.parse(event.at) >= startMs && Number(event.expiresAt) > now &&
+    event.reservationId && !committed.has(event.reservationId)
+  );
+  return pending.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), used);
+}
+
+function findReservation(history, event, now) {
+  const committed = new Set(history.filter((entry) =>
+    SPEND_EVENT_TYPES.has(entry.type) && entry.reservationId
+  ).map((entry) => entry.reservationId));
+  const amount = parseDecimal18(String(event.amount));
+  return history.find((entry) =>
+    entry.type === 'spend.reserved' && entry.reservationId &&
+    Number(entry.expiresAt) > now && !committed.has(entry.reservationId) &&
+    sameSpendKey(entry, event) && parseDecimal18(String(entry.amount)) === amount
+  );
+}
+
+function recordAudit(event) {
+  if (!SPEND_EVENT_TYPES.has(event?.type)) {
+    const safe = makeAuditRecord(event);
+    appendAuditUnlocked(safe);
+    return safe;
+  }
+  return withPolicyLock(() => {
+    const history = readAuditLog();
+    const reservation = findReservation(history, event, Date.now());
+    const safe = makeAuditRecord({
+      ...event,
+      ...(event.reservationId || !reservation ? {} : { reservationId: reservation.reservationId })
+    });
+    appendAuditUnlocked(safe);
+    return safe;
+  });
+}
+
+function reserveDailySpend(details, amount, limit) {
+  return withPolicyLock(() => {
+    const now = Date.now();
+    const start = new Date(now);
+    start.setUTCHours(0, 0, 0, 0);
+    const history = readAuditLog();
+    const used = sumDailySpend(history, details, start.getTime(), now);
+    if (used + amount > limit) {
+      appendAuditUnlocked(makeAuditRecord({
+        type: 'policy.denied', walletName: details.walletName, network: details.network,
+        asset: details.asset, amount: details.amount, to: details.to, status: 'blocked'
+      }));
+      throw new Error(`Wallet policy blocked this transfer: daily spend limit for ${details.asset} would be exceeded`);
+    }
+    const reservationId = crypto.randomUUID();
+    appendAuditUnlocked(makeAuditRecord({
+      type: 'spend.reserved', walletName: details.walletName, network: details.network,
+      asset: details.asset, amount: details.amount, to: details.to,
+      reservationId, expiresAt: now + RESERVATION_TTL_MS, status: 'pending'
+    }));
+    return reservationId;
+  });
 }
 
 function readPolicy() {
@@ -133,18 +259,15 @@ async function assertTransferAllowed(details) {
   }
   const dailyMap = config.dailySpendLimits || {};
   if (dailyMap[details.asset] !== undefined) {
-    const start = new Date(); start.setUTCHours(0, 0, 0, 0);
-    const used = readAuditLog().filter((event) =>
-      ['transfer.broadcast', 'swap.broadcast', 'bridge.broadcast'].includes(event.type) && event.status !== 'failed' &&
-      event.walletName === details.walletName && event.network === details.network &&
-      event.asset === details.asset && Date.parse(event.at) >= start.getTime()
-    ).reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);
-    if (used + amount > parseDecimal18(String(dailyMap[details.asset]))) {
-      recordAudit({ type: 'policy.denied', walletName: details.walletName, network: details.network, asset: details.asset, amount: details.amount, to: details.to, status: 'blocked' });
-      throw new Error(`Wallet policy blocked this transfer: daily spend limit for ${details.asset} would be exceeded`);
-    }
+    const reservationId = reserveDailySpend(
+      details, amount, parseDecimal18(String(dailyMap[details.asset]))
+    );
+    return { enforced: true, reservationId, reservationExpiresInMs: RESERVATION_TTL_MS };
   }
   return { enforced: true };
 }
 
-module.exports = { assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy, writePolicy, parseDecimal18, normalizeRecipient };
+module.exports = {
+  assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy,
+  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, RESERVATION_TTL_MS
+};
