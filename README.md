@@ -121,7 +121,7 @@ node wallet-cli.js evm send-native treasury-evm robinhood 0xRecipient... 0.01
 node wallet-cli.js evm send-token treasury-evm ink 0xToken... 0xRecipient... 25.5
 ~~~
 
-The same EVM operations are available on Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. Override an RPC endpoint with the environment variable listed in the network configuration.
+The same EVM operations are available on Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. RPC overrides are available through ETHEREUM_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, OPTIMISM_RPC_URL, ROBINHOOD_RPC_URL, ROBINHOOD_TESTNET_RPC_URL, INK_RPC_URL and INK_SEPOLIA_RPC_URL.
 
 ### Uniswap V2-compatible token swap
 
@@ -158,7 +158,7 @@ const wallet = createAgentAdapter({
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
 
   // Display the exact action prompt to the user and return true only on approval.
-  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+  confirm: async ({ phrase, prompt, details }) => userApproval.request({ phrase, prompt, details })
 });
 
 const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');

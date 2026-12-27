@@ -67,9 +67,9 @@ async function feeForTransaction(connection, tx) {
   return BigInt(fee.value);
 }
 
-async function requireConfirmation(options, phrase, prompt) {
+async function requireConfirmation(options, phrase, prompt, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, prompt }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase, prompt, details }) !== true) throw new Error('Transaction cancelled');
     return;
   }
   if (await ask(prompt + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
@@ -92,7 +92,10 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   console.log('To: ' + recipient.toBase58());
   console.log('Amount: ' + amount + ' SOL');
   console.log('Estimated fee: ' + formatUnits(fee, 9) + ' SOL');
-  await requireConfirmation(options, 'SEND', 'Review the native SOL transfer');
+  await requireConfirmation(options, 'SEND', 'Review the native SOL transfer', {
+    network, from: keypair.publicKey.toBase58(), to: recipient.toBase58(), asset: 'SOL',
+    amount, estimatedFee: formatUnits(fee, 9)
+  });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
   return { signature, network, status: 'confirmed' };
 }
@@ -159,7 +162,11 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
   console.log('Amount: ' + amount + ' (decimals: ' + decimals + ')');
   console.log('Estimated fee: ' + formatUnits(fee, 9) + ' SOL');
   console.log('Destination ATA rent: ' + formatUnits(rent, 9) + ' SOL');
-  await requireConfirmation(options, 'SEND SPL', 'Review the SPL token transfer');
+  await requireConfirmation(options, 'SEND SPL', 'Review the SPL token transfer', {
+    network, from: keypair.publicKey.toBase58(), to: recipient.toBase58(), mint: mint.toBase58(),
+    destinationTokenAccount: destinationAta.toBase58(), amount, decimals,
+    estimatedFee: formatUnits(fee, 9), destinationAtaRent: formatUnits(rent, 9)
+  });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
   return { signature, network, destinationTokenAccount: destinationAta, status: 'confirmed' };
 }

@@ -27,9 +27,9 @@ const WRAPPED_NATIVE = Object.freeze({
   optimism: '0x4200000000000000000000000000000000000006'
 });
 
-async function confirm(options, phrase, message) {
+async function confirm(options, phrase, message, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, message }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase, message, details }) !== true) throw new Error('Transaction cancelled');
     return;
   }
   if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
@@ -137,7 +137,10 @@ async function swap(options = {}) {
       }
       console.log('Existing non-zero allowance must be reset before setting a new exact allowance.');
       console.log('Estimated reset gas: ' + ethers.formatEther(resetFee) + ' ' + config.symbol);
-      await confirm(options, 'RESET APPROVAL', 'Reset the existing allowance for router ' + chosenRouter + ' to zero');
+      await confirm(options, 'RESET APPROVAL', 'Reset the existing allowance for router ' + chosenRouter + ' to zero', {
+        network, chainId: chainId.toString(), wallet: wallet.address, token: chosenTokenIn,
+        router: chosenRouter, currentAllowance: allowance.toString(), newAllowance: '0'
+      });
       const resetTx = await inputToken.approve(chosenRouter, 0n, { gasLimit: resetGas * 120n / 100n });
       const resetReceipt = await resetTx.wait();
       if (!resetReceipt || resetReceipt.status !== 1) throw new Error('Allowance reset failed');
@@ -152,7 +155,10 @@ async function swap(options = {}) {
     }
     console.log('Approval will be limited to exactly ' + amountText + ' ' + inputSymbol + '.');
     console.log('Estimated approval gas: ' + ethers.formatEther(approvalFee) + ' ' + config.symbol);
-    await confirm(options, 'APPROVE', 'Approve exactly ' + amountText + ' ' + inputSymbol + ' for router ' + chosenRouter);
+    await confirm(options, 'APPROVE', 'Approve exactly ' + amountText + ' ' + inputSymbol + ' for router ' + chosenRouter, {
+      network, chainId: chainId.toString(), wallet: wallet.address, token: chosenTokenIn,
+      tokenSymbol: inputSymbol, amount: amountText, router: chosenRouter, allowance: amountIn.toString()
+    });
     const approvalTx = await inputToken.approve(chosenRouter, amountIn, { gasLimit: approvalGas * 120n / 100n });
     const approvalReceipt = await approvalTx.wait();
     if (!approvalReceipt || approvalReceipt.status !== 1) throw new Error('Token approval failed');
@@ -169,7 +175,14 @@ async function swap(options = {}) {
   if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for swap gas');
 
   console.log('Estimated swap gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
-  await confirm(options, 'SWAP', 'Execute swap with minimum output ' + ethers.formatUnits(amountOutMin, Number(outputDecimals)) + ' ' + outputSymbol);
+  await confirm(options, 'SWAP', 'Execute swap with minimum output ' + ethers.formatUnits(amountOutMin, Number(outputDecimals)) + ' ' + outputSymbol, {
+    network, chainId: chainId.toString(), wallet: wallet.address, router: chosenRouter,
+    tokenIn: chosenTokenIn, tokenInSymbol: inputSymbol, amountIn: amountText,
+    tokenOut: chosenTokenOut, tokenOutSymbol: outputSymbol,
+    expectedOutput: ethers.formatUnits(quotedOut, Number(outputDecimals)),
+    minimumOutput: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
+    slippageBps, estimatedGas: gasLimit.toString(), estimatedFee: ethers.formatEther(estimatedFee), deadline
+  });
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Swap transaction failed on-chain');

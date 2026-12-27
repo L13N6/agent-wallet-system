@@ -85,9 +85,9 @@ async function callContractReadOnly(network, contractAddress, abi, method, param
   return contract[method](...params);
 }
 
-async function confirm(options, phrase, prompt) {
+async function confirm(options, phrase, prompt, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, prompt }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase, prompt, details }) !== true) throw new Error('Transaction cancelled');
     return;
   }
   const { ask } = require('./wallet-store');
@@ -117,7 +117,10 @@ async function transferNative(walletName, password, toAddress, amount, network =
   console.log('To: ' + request.to);
   console.log('Amount: ' + amount + ' ' + config.symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
-  await confirm(options, 'SEND', 'Review the transfer details');
+  await confirm(options, 'SEND', 'Review the transfer details', {
+    network, chainId: config.chainId.toString(), from: wallet.address, to: request.to,
+    asset: config.symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
+  });
   const tx = await wallet.sendTransaction({ ...request, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Native transfer failed on-chain');
@@ -159,7 +162,10 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
   console.log('To: ' + recipient);
   console.log('Amount: ' + amount + ' ' + symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
-  await confirm(options, 'SEND', 'Review the token transfer');
+  await confirm(options, 'SEND', 'Review the token transfer', {
+    network, chainId: config.chainId.toString(), from: wallet.address, to: recipient,
+    token: ethers.getAddress(tokenAddress), symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
+  });
   const tx = await token.transfer(recipient, value, { gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token transfer failed on-chain');
