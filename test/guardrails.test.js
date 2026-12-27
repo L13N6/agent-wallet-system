@@ -300,6 +300,25 @@ test('malformed audit log entries fail closed instead of being ignored', () => {
   assert.throws(() => guard.readAuditLog(), /malformed entry/);
 });
 
+test('custom audit path refuses shared parent directories without changing their mode', () => {
+  if (process.platform === 'win32') return;
+  const originalPath = process.env.AGENT_WALLET_AUDIT_LOG;
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-audit-shared-'));
+  try {
+    fs.chmodSync(shared, 0o755);
+    process.env.AGENT_WALLET_AUDIT_LOG = path.join(shared, 'audit.log');
+    assert.throws(
+      () => guard.recordAudit({ type: 'test.event', walletName: 'w1', status: 'ok' }),
+      /owner-only permissions/
+    );
+    assert.equal(fs.statSync(shared).mode & 0o777, 0o755);
+  } finally {
+    if (originalPath === undefined) delete process.env.AGENT_WALLET_AUDIT_LOG;
+    else process.env.AGENT_WALLET_AUDIT_LOG = originalPath;
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});
+
 test('audit log rejects group or world-readable permissions', () => {
   if (process.platform === 'win32') return;
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, JSON.stringify({ at: new Date().toISOString() }) + '\n', { mode: 0o600 });
