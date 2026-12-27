@@ -59,7 +59,7 @@ The Sui module validates the network identifier before reading balances or submi
 | Bitcoin Mainnet | BIP84 native SegWit P2WPKH (`bc1`) | https://mempool.space/api |
 | Bitcoin Testnet | BIP84 native SegWit P2WPKH (`tb1`) | https://mempool.space/testnet/api |
 
-Bitcoin support includes encrypted wallet creation, address derivation, balance, UTXO listing, address transaction history, and BTC transfer. Transfers select UTXOs, estimate fees, enforce a configurable fee cap, require confirmation, and broadcast through Esplora-compatible APIs.
+Bitcoin support includes encrypted wallet creation, address derivation, balance, UTXO listing, address transaction history, and BTC transfer. Transfers select UTXOs, estimate fees, enforce a configurable absolute and proportional fee cap (default: 50,000 sats and 10% of the send amount), require confirmation, and broadcast through Esplora-compatible APIs.
 
 ### Solana Networks
 
@@ -168,7 +168,7 @@ node wallet-cli.js evm swap treasury-evm base 0xInputToken... 10.25
 
 The swap helper implements swapExactTokensForETH and requires the output token to be the configured wrapped-native token for that chain. The Base router default is retained from the original project. Other networks require an explicit, trusted V2-compatible router address.
 
-The expected quote and minimum output are displayed before approval. If an existing allowance needs resetting, the reset requires a separate confirmation. New approvals are limited to the exact input amount. Swap execution requires another explicit confirmation.
+The expected quote and minimum output are displayed before approval. Only the built-in Base router or routers explicitly configured in AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS are accepted; custom routers are rejected by default. The environment variable must contain a JSON object keyed by network, for example {"ethereum":["0xYourReviewedRouterAddress"]}. If an existing allowance needs resetting, the reset requires a separate confirmation. New approvals are limited to the exact input amount. Swap execution requires another explicit confirmation. If execution is cancelled or fails before the swap broadcast attempt, the helper attempts to revoke the newly created allowance; the error reports a safety warning if revocation cannot be completed.
 
 Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). The helper does not provide MEV or sandwich-attack protection and does not validate whether an arbitrary router or token contract is economically safe.
 
@@ -180,7 +180,7 @@ node wallet-cli.js solana send treasury-sol devnet RecipientBase58... 0.05
 node wallet-cli.js solana send-token treasury-sol devnet MintBase58... RecipientBase58... 12.5
 ~~~
 
-Solana transfers are simulated and checked for network fees. Creating a new recipient associated token account also checks the required rent. This release supports the classic SPL Token Program; Token-2022 extensions and transfer-hook mints are not yet supported.
+Solana operations verify the RPC's genesis hash against the selected mainnet/devnet/testnet cluster before reading balances or signing, then simulate transfers and check network fees. Creating a new recipient associated token account also checks the required rent. This release supports the classic SPL Token Program; Token-2022 extensions and transfer-hook mints are not yet supported.
 
 ## Integrating with AI Agents
 
@@ -205,11 +205,11 @@ const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
 // await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
 ~~~
 
-The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. The encrypted wallet file is one shared store protected by one master password, not one password per wallet name; `getPassword` must return that same store password for every wallet operation (including wallet listing). Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
 
 ## LI.FI Swap and Bridge Routing
 
-The `lifi` module exposes `getQuote`, `executeQuote`, and `getStatus`. It uses LI.FI's REST API and can work without an API key at the provider's public rate limits; set `LIFI_API_KEY` to use a provisioned key. The executor refreshes quotes before signing, checks sender/network fields, simulates the source-chain transaction, uses exact token allowances, and asks for explicit approval. The current executor accepts the `/quote` single-step transaction response only. Complex `/advanced/routes` flows requiring multiple transactions are not implemented. A successful source-chain receipt does not mean the destination leg has completed; poll `getStatus` until settlement is reported.
+The `lifi` module exposes `getQuote`, `executeQuote`, and `getStatus`. It uses LI.FI's REST API and can work without an API key at the provider's public rate limits; set `LIFI_API_KEY` to use a provisioned key. The executor refreshes quotes before signing, checks sender/network fields, applies recipient allowlists to the final LI.FI beneficiary (not the source router), simulates the source-chain transaction, uses exact token allowances, displays the native transaction value separately from gas, and asks for explicit approval. The current executor accepts the `/quote` single-step transaction response only. Complex `/advanced/routes` flows requiring multiple transactions are not implemented. A successful source-chain receipt does not mean the destination leg has completed; poll `getStatus` until settlement is reported.
 
 ## Portfolio, Security, Policy, and Audit
 
