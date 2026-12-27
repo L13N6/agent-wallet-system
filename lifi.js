@@ -18,6 +18,22 @@ function sameTokenAddress(left, right) {
   const b = String(right || '').toLowerCase();
   return NATIVE_TOKEN_ALIASES.has(a) && NATIVE_TOKEN_ALIASES.has(b) ? true : a === b;
 }
+
+function validateNativeValue(inputToken, fromAmount, transactionValue) {
+  const token = String(inputToken || '').toLowerCase();
+  const amount = BigInt(fromAmount);
+  const value = BigInt(transactionValue === undefined || transactionValue === null ? 0 : transactionValue);
+  if (amount <= 0n) throw new Error('LI.FI input amount must be positive');
+  if (value < 0n) throw new Error('LI.FI transaction value cannot be negative');
+  const nativeInput = NATIVE_TOKEN_ALIASES.has(token);
+  if (nativeInput && value !== amount) {
+    throw new Error('LI.FI native transaction value does not match the requested native input amount');
+  }
+  if (!nativeInput && value !== 0n) {
+    throw new Error('LI.FI ERC-20 route unexpectedly includes native transaction value');
+  }
+  return value;
+}
 const ERC20_ABI = [
   'function decimals() view returns (uint8)',
   'function symbol() view returns (string)',
@@ -148,7 +164,7 @@ async function getQuote(options) {
 
 async function approveIfRequired({ wallet, provider, quote, network, walletName, options }) {
   const tokenAddress = quote.action?.fromToken?.address;
-  if (!tokenAddress || tokenAddress.toLowerCase() === NATIVE_TOKEN || tokenAddress.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') return;
+  if (!tokenAddress || NATIVE_TOKEN_ALIASES.has(tokenAddress.toLowerCase())) return null;
   const spender = quote.estimate?.approvalAddress;
   if (!spender || !ethers.isAddress(spender)) throw new Error('LI.FI did not return estimate.approvalAddress; refusing token execution');
   assertTrustedApprovalSpender(network, spender);
@@ -158,23 +174,106 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
   ]);
   if (tokenCode === '0x') throw new Error('LI.FI input token has no contract code on the source network');
   if (spenderCode === '0x') throw new Error('LI.FI approval spender has no contract code on the source network');
+
   const token = new ethers.Contract(tokenAddress, ERC20_ABI, wallet);
   const amount = BigInt(quote.action.fromAmount);
-  const current = await token.allowance(wallet.address, spender);
-  if (current >= amount) return;
+  let current = await token.allowance(wallet.address, spender);
+  if (current >= amount) return null;
+
+  // Some ERC-20 contracts (for example, USDT-style tokens) require an existing
+  // non-zero allowance to be reset before a new allowance can be set.
+  if (current > 0n) {
+    const resetRequest = {
+      to: tokenAddress,
+      data: token.interface.encodeFunctionData('approve', [spender, 0n]),
+      from: wallet.address
+    };
+    await provider.call(resetRequest);
+    const resetGas = await provider.estimateGas(resetRequest);
+    const resetGasLimit = resetGas * 120n / 100n;
+    const resetFeeData = await provider.getFeeData();
+    const resetFeePerGas = resetFeeData.maxFeePerGas || resetFeeData.gasPrice;
+    if (!resetFeePerGas) throw new Error('Could not estimate gas price for LI.FI allowance reset');
+    const resetFee = resetGasLimit * resetFeePerGas;
+    if (await provider.getBalance(wallet.address) < resetFee) {
+      throw new Error('Insufficient native balance to reset the existing LI.FI token allowance');
+    }
+    if (typeof options.confirm === 'function') {
+      if (await options.confirm({
+        phrase: 'RESET LI.FI APPROVAL',
+        prompt: 'Reset the existing LI.FI allowance to zero before setting the exact new allowance',
+        details: { network, from: wallet.address, token: tokenAddress, spender, currentAllowance: current.toString(), newAllowance: '0', estimatedFee: ethers.formatEther(resetFee) }
+      }) !== true) throw new Error('LI.FI allowance reset cancelled');
+    } else if (await ask('Type RESET LI.FI APPROVAL to clear the existing allowance: ') !== 'RESET LI.FI APPROVAL') {
+      throw new Error('LI.FI allowance reset cancelled');
+    }
+    const resetTx = await token.approve(spender, 0n, { gasLimit: resetGasLimit });
+    const resetReceipt = await resetTx.wait();
+    if (!resetReceipt || resetReceipt.status !== 1) throw new Error('LI.FI allowance reset transaction failed');
+    current = await token.allowance(wallet.address, spender);
+    if (current !== 0n) throw new Error('LI.FI allowance was not reset to zero');
+    recordAudit({ type: 'token.approval-reset', walletName, network, asset: quote.action.fromToken.symbol || 'TOKEN', amount: '0', to: spender, txHash: resetTx.hash, status: 'success' });
+  }
+
   const request = { to: tokenAddress, data: token.interface.encodeFunctionData('approve', [spender, amount]), from: wallet.address };
   await provider.call(request);
   const gasLimit = await provider.estimateGas(request);
-  const details = { network, from: wallet.address, token: tokenAddress, spender, allowance: current.toString(), approvalAmount: amount.toString(), gasLimit: gasLimit.toString() };
+  const gasLimitWithBuffer = gasLimit * 120n / 100n;
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('Could not estimate gas price for LI.FI token approval');
+  const estimatedFee = gasLimitWithBuffer * feePerGas;
+  if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for exact LI.FI token approval');
+  const details = {
+    network, from: wallet.address, token: tokenAddress, spender,
+    allowance: current.toString(), approvalAmount: amount.toString(),
+    gasLimit: gasLimitWithBuffer.toString(), estimatedFee: ethers.formatEther(estimatedFee)
+  };
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'APPROVE EXACT AMOUNT', prompt: 'Review the exact token allowance required by this LI.FI route', details }) !== true) throw new Error('Token approval cancelled');
   } else if (await ask('Type APPROVE EXACT AMOUNT to continue: ') !== 'APPROVE EXACT AMOUNT') throw new Error('Token approval cancelled');
-  const sent = await token.approve(spender, amount, { gasLimit: gasLimit * 120n / 100n });
+
+  const sent = await token.approve(spender, amount, { gasLimit: gasLimitWithBuffer });
   const receipt = await sent.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token approval transaction failed');
+  const resultingAllowance = await token.allowance(wallet.address, spender);
+  if (resultingAllowance < amount) throw new Error('LI.FI exact token allowance was not established');
   recordAudit({ type: 'token.approval', walletName, network, asset: quote.action.fromToken.symbol || 'TOKEN', amount: amount.toString(), to: spender, txHash: sent.hash, status: 'success' });
+  return { tokenAddress, spender, amount, symbol: quote.action.fromToken.symbol || 'TOKEN' };
 }
 
+async function revokeLifiApproval({ wallet, provider, approval, walletName, network }) {
+  if (!approval) return null;
+  const token = new ethers.Contract(approval.tokenAddress, ERC20_ABI, wallet);
+  const remaining = await token.allowance(wallet.address, approval.spender);
+  if (remaining === 0n) return { revoked: false, alreadyZero: true };
+
+  const request = {
+    to: approval.tokenAddress,
+    data: token.interface.encodeFunctionData('approve', [approval.spender, 0n]),
+    from: wallet.address
+  };
+  await provider.call(request);
+  const gasEstimate = await provider.estimateGas(request);
+  const gasLimit = gasEstimate * 120n / 100n;
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('Could not estimate gas price for LI.FI approval revocation');
+  const estimatedFee = gasLimit * feePerGas;
+  if (await provider.getBalance(wallet.address) < estimatedFee) {
+    throw new Error('Insufficient native balance to revoke the remaining LI.FI token allowance');
+  }
+  const sent = await token.approve(approval.spender, 0n, { gasLimit });
+  const receipt = await sent.wait();
+  if (!receipt || receipt.status !== 1) throw new Error('LI.FI approval revocation transaction failed');
+  const finalAllowance = await token.allowance(wallet.address, approval.spender);
+  if (finalAllowance !== 0n) throw new Error('LI.FI token allowance remained non-zero after revocation');
+  recordAudit({
+    type: 'token.approval-revoked', walletName, network, asset: approval.symbol,
+    amount: '0', to: approval.spender, txHash: sent.hash, status: 'success'
+  });
+  return { revoked: true, txHash: sent.hash };
+}
 async function executeQuote(options) {
   if (!options.quoteResult || options.quoteResult.provider !== 'lifi' || !options.quoteResult.request) throw new Error('Pass the quoteResult returned by getQuote()');
   const original = options.quoteResult;
@@ -198,7 +297,7 @@ async function executeQuote(options) {
   if (await provider.getCode(request.to) === '0x') throw new Error('LI.FI Diamond target has no contract code on the source network');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
-  const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
+  const nativeValue = validateNativeValue(fresh.action.fromToken?.address, fresh.action.fromAmount, request.value);
   await assertRecipientAllowed({
     walletName: options.walletName, network: destinationNetwork, to: fresh.action.toAddress,
     asset: original.inputSymbol, amount: original.inputAmount
@@ -208,7 +307,11 @@ async function executeQuote(options) {
     amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge',
     skipRecipientWhitelist: true
   });
-  await approveIfRequired({ wallet, provider, quote: fresh, network: sourceNetwork, walletName: options.walletName, options });
+  let approval = null;
+  let sourceBroadcastAttempted = false;
+  let sourceReceipt = null;
+  try {
+    approval = await approveIfRequired({ wallet, provider, quote: fresh, network: sourceNetwork, walletName: options.walletName, options });
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
   await provider.call(tx);
   const gasEstimate = await provider.estimateGas(tx);
@@ -233,17 +336,48 @@ async function executeQuote(options) {
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'EXECUTE LI.FI ROUTE', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
   } else if (await ask('Type EXECUTE LI.FI ROUTE to broadcast: ') !== 'EXECUTE LI.FI ROUTE') throw new Error('LI.FI route cancelled');
+  sourceBroadcastAttempted = true;
   const sent = await wallet.sendTransaction({ ...tx, gasLimit });
-  const receipt = await sent.wait();
-  if (!receipt || receipt.status !== 1) throw new Error('LI.FI source-chain transaction failed');
+  sourceReceipt = await sent.wait();
+  if (!sourceReceipt || sourceReceipt.status !== 1) throw new Error('LI.FI source-chain transaction failed');
   const sameChain = fromConfig.chainId === toConfig.chainId;
   const result = {
-    txHash: sent.hash, sourceNetwork: original.sourceNetwork, destinationNetwork: original.destinationNetwork,
+    txHash: sent.hash, sourceNetwork: sourceNetwork, destinationNetwork: destinationNetwork,
     expectedOutput: fresh.estimate.toAmount, minimumOutput: fresh.estimate.toAmountMin,
     status: sameChain ? 'confirmed' : 'source-confirmed-destination-pending'
   };
-  recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: original.sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, status: result.status });
+  recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, status: result.status });
+  if (approval) {
+    try {
+      await revokeLifiApproval({ wallet, provider, approval, walletName: options.walletName, network: sourceNetwork });
+      result.approvalCleanup = 'revoked-or-already-zero';
+    } catch (cleanupError) {
+      result.approvalCleanup = 'failed';
+      result.approvalCleanupWarning = cleanupError.message;
+      try {
+        recordAudit({ type: 'token.approval-cleanup-failed', walletName: options.walletName, network: sourceNetwork, asset: approval.symbol, amount: approval.amount.toString(), to: approval.spender, status: 'warning' });
+      } catch (_) {}
+    }
+  }
   return result;
+  } catch (error) {
+    if (approval && (!sourceBroadcastAttempted || (sourceReceipt && sourceReceipt.status !== 1))) {
+      try {
+        await revokeLifiApproval({ wallet, provider, approval, walletName: options.walletName, network: sourceNetwork });
+      } catch (cleanupError) {
+        throw new Error(
+          error.message + '; SAFETY WARNING: the newly created LI.FI token allowance may remain active because automatic revocation failed: ' + cleanupError.message,
+          { cause: error }
+        );
+      }
+    } else if (approval && sourceBroadcastAttempted && !sourceReceipt) {
+      throw new Error(
+        error.message + '; SAFETY WARNING: source transaction broadcast status is unknown; the newly created LI.FI allowance was not revoked to avoid racing a possibly pending swap/bridge.',
+        { cause: error }
+      );
+    }
+    throw error;
+  }
 }
 
 async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
@@ -254,6 +388,7 @@ async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
 }
 
 module.exports = {
-  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext, assertTrustedLifiTarget,
+  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext,
+  validateNativeValue, assertTrustedLifiTarget,
   assertTrustedApprovalSpender, getQuote, executeQuote, getStatus
 };
