@@ -137,9 +137,13 @@ async function executeQuote(options) {
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
-  await assertTransferAllowed({ walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, operation: 'swap-or-bridge' });
+  const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
+  await assertTransferAllowed({
+    walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol,
+    amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge'
+  });
   await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
-  const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: request.value ? BigInt(request.value) : 0n, from: wallet.address };
+  const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
   await provider.call(tx);
   const gasEstimate = await provider.estimateGas(tx);
   const gasLimit = request.gasLimit ? BigInt(request.gasLimit) : gasEstimate * 120n / 100n;
@@ -155,6 +159,8 @@ async function executeQuote(options) {
     outputToken: fresh.action.toToken?.symbol || fresh.action.toToken?.address,
     inputAmount: original.inputAmount, expectedOutput: fresh.estimate.toAmount,
     minimumOutput: fresh.estimate.toAmountMin, route: fresh.tool,
+    nativeValueWei: tx.value.toString(), nativeValue: ethers.formatEther(tx.value),
+    nativeAsset: fromConfig.symbol,
     gasLimit: gasLimit.toString(), estimatedGasFee: ethers.formatEther(estimatedFee)
   };
   if (typeof options.confirm === 'function') {
