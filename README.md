@@ -111,6 +111,8 @@ See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
 
 ## Installation guides
 
+- [Muse Assistant custom-skill package](muse-skill/agent-wallet-system/) (instructions only; not a wallet connector or signer).
+
 - [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
 - [Install the autonomous local-agent workspace wallet](docs/INSTALL-LOCAL-AGENT.md).
 - [Muse Cloud workspace and remote signer integration](docs/INSTALL-MUSE-WORKSPACE.md).
