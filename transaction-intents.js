@@ -431,7 +431,7 @@ function createTransactionIntentService({
   async function completeDecision({ ownerIdentity, intentId, decision, approvalProof, approvalMethod, approvalEventId }) {
     if (ownerIdentity !== ownerId) throw new IntentError(403, 'Owner authentication required');
     if (!['approve', 'decline'].includes(decision)) throw new IntentError(400, 'Decision must be approve or decline');
-    if (!['wallet_signature', 'authenticated_chat', 'muse_sentinel_sensitive_write'].includes(approvalMethod)) {
+    if (!['wallet_signature', 'authenticated_chat', 'runtime_sensitive_write_gate_unverified'].includes(approvalMethod)) {
       throw new IntentError(403, 'A verified owner approval method is required');
     }
     if (approvalMethod === 'wallet_signature' &&
@@ -595,7 +595,7 @@ function createTransactionIntentService({
       ownerIdentity: ownerId,
       intentId,
       decision: 'approve',
-      approvalMethod: 'muse_sentinel_sensitive_write'
+      approvalMethod: 'runtime_sensitive_write_gate_unverified'
     });
   }
 
