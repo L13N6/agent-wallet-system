@@ -68,13 +68,25 @@ test('daily spending reservations are atomic under parallel requests', async () 
     version: 1,
     default: { dailySpendLimits: { ETH: '1' } }
   });
-  const requests = Array.from({ length: 10 }, () => guard.assertTransferAllowed({
-    walletName: 'parallel-wallet', network: 'base', asset: 'ETH', amount: '0.2',
-    to: '0x0000000000000000000000000000000000000005'
-  }));
-  const results = await Promise.allSettled(requests);
-  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 5);
-  assert.equal(results.filter((result) => result.status === 'rejected').length, 5);
+  const { execFile } = require('node:child_process');
+  const { promisify } = require('node:util');
+  const execFileAsync = promisify(execFile);
+  const guardPath = path.join(__dirname, '..', 'guardrails.js');
+  const childScript = `
+    const guard = require(${JSON.stringify(guardPath)});
+    guard.assertTransferAllowed({
+      walletName: 'parallel-wallet', network: 'base', asset: 'ETH', amount: '0.2',
+      to: '0x0000000000000000000000000000000000000005'
+    }).then(() => process.stdout.write('allowed')).catch((error) => {
+      if (error.message.includes('daily spend limit')) process.stdout.write('denied');
+      else { console.error(error); process.exitCode = 1; }
+    });
+  `;
+  const children = await Promise.all(Array.from({ length: 10 }, () =>
+    execFileAsync(process.execPath, ['-e', childScript], { env: { ...process.env } })
+  ));
+  assert.equal(children.filter((result) => result.stdout === 'allowed').length, 5);
+  assert.equal(children.filter((result) => result.stdout === 'denied').length, 5);
 
   const broadcast = guard.recordAudit({
     type: 'transfer.broadcast', walletName: 'parallel-wallet', network: 'base',
