@@ -86,8 +86,12 @@ test('LI.FI token approval spender must be a published Diamond or Permit2Proxy',
     true
   );
   assert.equal(
-    lifi.assertTrustedApprovalSpender('ethereum', '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c'),
+    lifi.assertTrustedApprovalSpender('ethereum', lifi.UNISWAP_PERMIT2_SPENDER),
     true
+  );
+  assert.throws(
+    () => lifi.assertTrustedApprovalSpender('ethereum', '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c'),
+    /not a trusted spender/
   );
   assert.throws(
     () => lifi.assertTrustedApprovalSpender('ethereum', '0x0000000000000000000000000000000000000001'),
