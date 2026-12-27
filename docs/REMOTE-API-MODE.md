@@ -77,7 +77,7 @@ Current remote write support covers EVM native-asset and ERC-20 transfers:
 
 A changed transaction detail requires a new intent and approval. Decline, expiry, policy change, and known pre-broadcast failure release the reservation. An ambiguous broadcast result becomes `execution_unknown`; reconcile chain state before any retry.
 
-The existing finalizer can record `approvalMethod=muse_sentinel_sensitive_write` when that integration path is selected. This is an audit label, **not a cryptographically verified Sentinel receipt**. A platform must enforce its own approval gate before calling the finalizer. For any runtime where approval cannot be independently established, use an authenticated owner approval mechanism instead.
+The existing finalizer can record `approvalMethod=runtime_sensitive_write_gate_unverified` when that integration path is selected. This is an audit label, **not a cryptographically verified Sentinel receipt**. A platform must enforce its own approval gate before calling the finalizer. For any runtime where approval cannot be independently established, use an authenticated owner approval mechanism instead.
 
 ## Supported scope and limitations
 
