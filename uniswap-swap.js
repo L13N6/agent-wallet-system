@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { getProvider, assertNetwork, getNetworkConfig } = require('./evm');
 const { validateSlippageBps, parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const ROUTER_ABI = [
   'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] calldata path,address to,uint256 deadline) external returns (uint256[] memory amounts)',
@@ -241,7 +241,7 @@ async function swap(options = {}) {
     minimumOutput: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
     slippageBps, estimatedGas: gasLimit.toString(), estimatedFee: ethers.formatEther(estimatedFee), deadline
   });
-  assertSpendReservationActive(policyResult.reservationId, { walletName, network, asset: inputSymbol });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network, asset: inputSymbol });
   swapBroadcastAttempted = true;
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
   swapReceipt = await tx.wait();
