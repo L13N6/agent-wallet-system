@@ -1,26 +1,35 @@
 ---
 name: agent-wallet-system
-description: Encrypted local wallet engine for EVM networks and Solana. Use for wallet generation, balances, native/token transfers, and Uniswap V2-compatible swaps. Signing and broadcasting require explicit user confirmation in the user's terminal.
+description: Agent-agnostic encrypted wallet engine for EVM-compatible networks and Solana. Use through its JavaScript API or interactive CLI for wallet generation, balances, native/token transfers, contract interaction and supported swaps.
 ---
 
-# Agent Wallet System v2
+# Agent Wallet System
 
-## Operating model
-- The agent may perform read-only public-address checks and prepare transaction previews.
-- Passwords are entered by the user in their local terminal. Never request a password in chat, logs, prompts, shell arguments or environment variables.
-- Every transaction preview states chain/network, wallet, destination, token, exact amount and estimated fees; swaps also show router, quote, minimum output and slippage.
-- A state-changing operation is broadcast only after an exact typed confirmation in the local terminal.
-- Never print private keys, recovery phrases, raw secret-key arrays or wallet-store contents during normal operations.
+## Framework compatibility
+- This project has no dependency on OpenClaw, Hermes, Claude Code, or a proprietary agent runtime.
+- Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
+- Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
+- The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
+- The repository does not currently include an MCP server or vendor-specific plugin.
 
 ## Install
-Node.js 22 or newer:
+Requires Node.js 22 or newer:
 
 ~~~bash
 npm install
 npm run test:all
 ~~~
 
-Set AGENT_WALLET_STORE to change the default encrypted file path. The default remains ~/.openclaw/skills/web3/wallets.enc.
+## Wallet store
+The default encrypted file is ~/.agent-wallet-system/wallets.enc. Set AGENT_WALLET_STORE to select another location.
+
+For existing wallets from the former OpenClaw-only default path:
+
+~~~bash
+export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"
+~~~
+
+Back up the encrypted file before changing paths.
 
 ## Wallet generation and recovery
 ~~~bash
@@ -29,7 +38,7 @@ node generate-solana.js <wallet-name>
 node recovery.js <wallet-name>
 ~~~
 
-Recovery export requires the password and the exact phrase EXPORT RECOVERY; secrets are printed only in the local terminal. Keep recovery material offline.
+Recovery export requires the store password and the exact phrase EXPORT RECOVERY. Secret material is printed only in the local terminal for offline backup.
 
 ## CLI commands
 ~~~bash
@@ -43,24 +52,37 @@ node wallet-cli.js solana send <wallet> <network> <to> <amount>
 node wallet-cli.js solana send-token <wallet> <network> <mint> <to> <amount>
 ~~~
 
-## Library modules
-- wallet-store.js: encrypted wallet persistence, migration, locking, hidden input prompt.
-- evm.js: balance, contract preflight, native transfer, ERC-20 transfer.
-- solana.js: SOL balance/transfer and classic SPL token transfer.
-- uniswap-swap.js: V2-compatible swap helper.
-- index.js: grouped module exports.
+EVM network keys: ethereum, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia.
+
+## Generic agent adapter
+Provide callbacks from the host runtime:
+
+~~~javascript
+const { createAgentAdapter } = require('./index');
+
+const wallet = createAgentAdapter({
+  getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
+  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+});
+~~~
+
+The password provider must use a secure local credential mechanism. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
 
 ## Transaction controls
-- EVM providers verify the chain ID before signing.
-- EVM transfers estimate gas, check balances, and require an explicit local confirmation.
-- Swap quote and minimum output appear before any approval or swap confirmation.
-- Swap approvals are exact-amount only; a non-zero existing allowance is reset in a separate user-confirmed step.
+- EVM chain ID is checked against the selected network before signing.
+- Native and ERC-20 transfers estimate gas and verify balances.
+- Swap quote and minimum output are displayed before approval or execution.
+- Swap approvals are exact-amount only; non-zero allowances are reset through a separate confirmation.
 - Default swap slippage is 100 bps (1%); accepted range is 1-1000 bps.
-- Solana sends are simulated and require sufficient balance for transaction fees. Creating a new recipient ATA also checks rent.
+- Solana sends are simulated and check transaction fees and associated token account rent.
 - Amounts are parsed from decimal strings using integer arithmetic.
 
+## Supported networks
+- EVM: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain and Ink. Robinhood Chain Testnet and Ink Sepolia are also registered for testing.
+- Solana: Mainnet, Devnet and Testnet.
+
 ## Support boundaries
-- The swap helper supports swapExactTokensForETH V2-compatible routers with wrapped-native output only.
-- Solana SPL transfers support the classic SPL Token Program. Token-2022 extensions and transfer-hook mints are not supported yet.
-- No hardware signing, MPC, multisig, smart-account abstraction, automated spending policy engine or independent audit is included.
+- Swap helper supports V2-compatible swapExactTokensForETH routers with wrapped-native output.
+- Solana SPL transfer currently supports the classic SPL Token Program; Token-2022 extensions and transfer hooks are not included.
+- Hardware signing, MPC, multisig, smart-account abstraction and an independent security audit are not included.
 - Simulation and quotes do not guarantee final execution.

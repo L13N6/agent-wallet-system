@@ -7,7 +7,10 @@ const path = require('path');
 const readline = require('readline');
 const { Writable } = require('stream');
 
-const STORE_PATH = path.resolve(process.env.AGENT_WALLET_STORE || path.join(os.homedir(), '.openclaw', 'skills', 'web3', 'wallets.enc'));
+const STORE_PATH = path.resolve(
+  process.env.AGENT_WALLET_STORE ||
+  path.join(os.homedir(), '.agent-wallet-system', 'wallets.enc')
+);
 const STORE_DIR = path.dirname(STORE_PATH);
 const FORMAT_VERSION = 2;
 const SCRYPT = { N: 131072, r: 8, p: 1 };

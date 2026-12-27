@@ -1,7 +1,7 @@
 {
   "name": "agent-wallet-system",
   "version": "2.0.0",
-  "description": "Encrypted multi-chain wallet engine for EVM and Solana agent workflows",
+  "description": "Agent-agnostic encrypted wallet engine for EVM-compatible networks and Solana",
   "license": "MIT",
   "main": "index.js",
   "engines": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check index.js && node --check wallet-store.js && node --check evm.js && node --check solana.js && node --check uniswap-swap.js && node --check wallet-cli.js && node --check generate.js && node --check generate-solana.js && node --check recovery.js",
+    "check": "node --check index.js && node --check wallet-store.js && node --check evm.js && node --check solana.js && node --check uniswap-swap.js && node --check wallet-cli.js && node --check generate.js && node --check generate-solana.js && node --check recovery.js && node --check agent-adapter.js",
     "test:all": "npm run check && npm test"
   },
   "dependencies": {

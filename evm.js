@@ -5,12 +5,16 @@ const { loadWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
 
 const NETWORKS = Object.freeze({
-  ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com' },
-  bsc: { chainId: 56n, symbol: 'BNB', rpcEnv: 'BSC_RPC_URL', rpc: 'https://bsc-dataseed.binance.org' },
-  polygon: { chainId: 137n, symbol: 'POL', rpcEnv: 'POLYGON_RPC_URL', rpc: 'https://polygon-rpc.com' },
-  base: { chainId: 8453n, symbol: 'ETH', rpcEnv: 'BASE_RPC_URL', rpc: 'https://mainnet.base.org' },
-  arbitrum: { chainId: 42161n, symbol: 'ETH', rpcEnv: 'ARBITRUM_RPC_URL', rpc: 'https://arb1.arbitrum.io/rpc' },
-  optimism: { chainId: 10n, symbol: 'ETH', rpcEnv: 'OPTIMISM_RPC_URL', rpc: 'https://mainnet.optimism.io' }
+  ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com', explorer: 'https://etherscan.io' },
+  bsc: { chainId: 56n, symbol: 'BNB', rpcEnv: 'BSC_RPC_URL', rpc: 'https://bsc-dataseed.binance.org', explorer: 'https://bscscan.com' },
+  polygon: { chainId: 137n, symbol: 'POL', rpcEnv: 'POLYGON_RPC_URL', rpc: 'https://polygon-rpc.com', explorer: 'https://polygonscan.com' },
+  base: { chainId: 8453n, symbol: 'ETH', rpcEnv: 'BASE_RPC_URL', rpc: 'https://mainnet.base.org', explorer: 'https://basescan.org' },
+  arbitrum: { chainId: 42161n, symbol: 'ETH', rpcEnv: 'ARBITRUM_RPC_URL', rpc: 'https://arb1.arbitrum.io/rpc', explorer: 'https://arbiscan.io' },
+  optimism: { chainId: 10n, symbol: 'ETH', rpcEnv: 'OPTIMISM_RPC_URL', rpc: 'https://mainnet.optimism.io', explorer: 'https://optimistic.etherscan.io' },
+  robinhood: { chainId: 4663n, symbol: 'ETH', rpcEnv: 'ROBINHOOD_RPC_URL', rpc: 'https://rpc.mainnet.chain.robinhood.com', explorer: 'https://robinhoodchain.blockscout.com' },
+  'robinhood-testnet': { chainId: 46630n, symbol: 'ETH', rpcEnv: 'ROBINHOOD_TESTNET_RPC_URL', rpc: 'https://rpc.testnet.chain.robinhood.com', explorer: 'https://explorer.testnet.chain.robinhood.com' },
+  ink: { chainId: 57073n, symbol: 'ETH', rpcEnv: 'INK_RPC_URL', rpc: 'https://rpc-gel.inkonchain.com', explorer: 'https://explorer.inkonchain.com' },
+  'ink-sepolia': { chainId: 763373n, symbol: 'ETH', rpcEnv: 'INK_SEPOLIA_RPC_URL', rpc: 'https://rpc-gel-sepolia.inkonchain.com', explorer: 'https://explorer-sepolia.inkonchain.com' }
 });
 
 const ERC20_ABI = [
@@ -50,7 +54,7 @@ async function getBalance(walletName, password, network = 'base') {
   const wallet = getSigner(walletName, password, provider);
   const balance = await provider.getBalance(wallet.address);
   const config = getNetworkConfig(network);
-  return { address: wallet.address, network, balance: ethers.formatEther(balance), symbol: config.symbol };
+  return { address: wallet.address, network, chainId: config.chainId.toString(), balance: ethers.formatEther(balance), symbol: config.symbol };
 }
 
 async function buildContractTx(walletAddress, network, contractAddress, abi, method, params = []) {

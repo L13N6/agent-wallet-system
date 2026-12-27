@@ -1,17 +1,60 @@
-# Agent Wallet System v2.0.0
+# Agent Wallet System (EVM + Solana)
 
-Encrypted wallet engine and agent-facing transaction toolkit for EVM networks and Solana.
+A high-security, automated wallet management and decentralized finance (DeFi) integration framework for AI agents. It provides encrypted wallet storage, multi-chain EVM operations, Solana support, contract interaction, and a Uniswap V2-compatible swap engine through a framework-neutral JavaScript API and CLI.
 
-## Upgrade highlights
+The project is not tied to OpenClaw or any single agent runtime. Any agent that can execute local Node.js commands or import JavaScript modules can integrate with it. A host can use the generic agent adapter to connect its own secure secret provider and user-approval interface.
 
-- Versioned AES-256-GCM wallet storage with backward-compatible reads of the previous encrypted-store format.
-- Atomic writes, owner-only POSIX permissions, symlink checks, a process lock, wallet-name validation and no-overwrite protection.
-- Configurable encrypted-store path through AGENT_WALLET_STORE.
-- EVM chain-ID verification, native and ERC-20 transfers, gas estimates, balance checks and read-only contract simulation.
-- Swap quote and minimum-output preview before approval or swap confirmation; exact-amount token approvals; bounded slippage with a 1% default.
-- Solana native SOL and classic SPL token transfers with simulation, fee/rent checks and exact typed confirmation.
-- Solana SDK updated to web3.js v3 and the compatible @solana-program/token client.
-- Interactive CLI, explicit recovery export, automated tests and GitHub Actions CI.
+## Key Features
+
+- **Encrypted Wallet Storage**: AES-256-GCM encrypted wallet store with versioned format, legacy-store reading, atomic writes, process locking, symlink checks, and restricted local permissions.
+- **Multi-Chain EVM Support**: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, and Ink, including supported testnets.
+- **Solana Support**: Native SOL transfers and classic SPL Token transfers using Solana's current web3.js v3-compatible token client.
+- **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and explicit approval.
+- **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
+- **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
+- **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
+- **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
+
+## Supported Networks
+
+### EVM Networks
+
+| Network | Chain ID | Native Gas Token | Default RPC |
+|---|---:|---|---|
+| Ethereum | 1 | ETH | https://eth.llamarpc.com |
+| BNB Smart Chain | 56 | BNB | https://bsc-dataseed.binance.org |
+| Polygon | 137 | POL | https://polygon-rpc.com |
+| Base | 8453 | ETH | https://mainnet.base.org |
+| Arbitrum One | 42161 | ETH | https://arb1.arbitrum.io/rpc |
+| Optimism | 10 | ETH | https://mainnet.optimism.io |
+| Robinhood Chain | 4663 | ETH | https://rpc.mainnet.chain.robinhood.com |
+| Robinhood Chain Testnet | 46630 | ETH | https://rpc.testnet.chain.robinhood.com |
+| Ink | 57073 | ETH | https://rpc-gel.inkonchain.com |
+| Ink Sepolia | 763373 | ETH | https://rpc-gel-sepolia.inkonchain.com |
+
+Robinhood Chain's public RPC endpoints are rate-limited; use a dedicated provider endpoint for sustained or production workloads. Ink lists primary and secondary public RPC providers in its official network documentation.
+
+### Solana Networks
+
+| Network | Cluster | Default RPC |
+|---|---|---|
+| Solana Mainnet | mainnet-beta | https://api.mainnet-beta.solana.com |
+| Solana Devnet | devnet | https://api.devnet.solana.com |
+| Solana Testnet | testnet | https://api.testnet.solana.com |
+
+## Core Components
+
+| File | Description |
+|---|---|
+| wallet-store.js | AES-256-GCM encryption, legacy format compatibility, atomic persistence, process locking, permissions, and wallet lookup. |
+| evm.js | EVM providers, chain-ID validation, native/ERC-20 balances and transfers, contract simulation, and read-only contract calls. |
+| solana.js | Solana wallet loading, SOL balances and transfers, plus classic SPL Token transfers. |
+| uniswap-swap.js | Quote-first Uniswap V2-compatible swap engine with exact approvals and slippage protection. |
+| agent-adapter.js | Framework-neutral bridge for agent-hosted secret retrieval and user confirmation callbacks. |
+| wallet-cli.js | Interactive command-line interface for EVM and Solana operations. |
+| generate.js / generate-solana.js | EVM and Solana wallet generation. |
+| recovery.js | Explicitly confirmed recovery-material export for offline backup. |
+| index.js | CommonJS entry point for all modules. |
 
 ## Requirements
 
@@ -23,54 +66,76 @@ npm install
 npm run test:all
 ~~~
 
-## Wallet store
+## Wallet Storage
 
-The default location remains compatible with the previous OpenClaw installation:
+The default encrypted store is portable across agent frameworks:
 
 ~~~text
-~/.openclaw/skills/web3/wallets.enc
+~/.agent-wallet-system/wallets.enc
 ~~~
 
-Set AGENT_WALLET_STORE to use another path. The store uses AES-256-GCM with scrypt key derivation. The original store format remains readable and is upgraded to the new format when a wallet is next saved. The password must be at least 12 characters when creating or saving a wallet.
+Set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
 
-Generate wallets:
+~~~bash
+export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"
+~~~
+
+On PowerShell:
+
+~~~powershell
+$env:AGENT_WALLET_STORE = "$HOME/.openclaw/skills/web3/wallets.enc"
+~~~
+
+The wallet file uses AES-256-GCM with scrypt key derivation. Existing legacy-format files remain readable. New writes use the versioned v2 envelope. Keep a separate offline backup before changing wallet-store paths.
+
+Generate an EVM wallet:
 
 ~~~bash
 node generate.js treasury-evm
+~~~
+
+Generate a Solana wallet:
+
+~~~bash
 node generate-solana.js treasury-sol
 ~~~
 
-To show recovery material after entering the password and the explicit export phrase:
+Wallet passwords are entered through a hidden local terminal prompt and are never passed as command-line arguments.
+
+Export recovery material for offline backup:
 
 ~~~bash
 node recovery.js treasury-evm
 node recovery.js treasury-sol
 ~~~
 
-The recovery command intentionally prints secret material only after the user types EXPORT RECOVERY. Run it only in a trusted local terminal and store the recovery material offline.
+The recovery command requires the wallet password and the exact phrase EXPORT RECOVERY before displaying any secret material. Run it only in a trusted local terminal and never paste recovery material into an agent conversation.
 
-## CLI
+## Usage
 
-Read EVM balance:
+### EVM balance and transfers
 
 ~~~bash
 node wallet-cli.js evm balance treasury-evm base
+node wallet-cli.js evm send-native treasury-evm robinhood 0xRecipient... 0.01
+node wallet-cli.js evm send-token treasury-evm ink 0xToken... 0xRecipient... 25.5
 ~~~
 
-Send native asset or ERC-20:
+The same EVM operations are available on Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. Override an RPC endpoint with the environment variable listed in the network configuration.
 
-~~~bash
-node wallet-cli.js evm send-native treasury-evm base 0xRecipient... 0.01
-node wallet-cli.js evm send-token treasury-evm base 0xToken... 25.5
-~~~
-
-Swap using a V2-compatible router:
+### Uniswap V2-compatible token swap
 
 ~~~bash
 node wallet-cli.js evm swap treasury-evm base 0xInputToken... 10.25
 ~~~
 
-Read Solana balance or send SOL/SPL:
+The swap helper implements swapExactTokensForETH and requires the output token to be the configured wrapped-native token for that chain. The Base router default is retained from the original project. Other networks require an explicit, trusted V2-compatible router address.
+
+The expected quote and minimum output are displayed before approval. If an existing allowance needs resetting, the reset requires a separate confirmation. New approvals are limited to the exact input amount. Swap execution requires another explicit confirmation.
+
+Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). The helper does not provide MEV or sandwich-attack protection and does not validate whether an arbitrary router or token contract is economically safe.
+
+### Solana transfers
 
 ~~~bash
 node wallet-cli.js solana balance treasury-sol devnet
@@ -78,34 +143,47 @@ node wallet-cli.js solana send treasury-sol devnet RecipientBase58... 0.05
 node wallet-cli.js solana send-token treasury-sol devnet MintBase58... RecipientBase58... 12.5
 ~~~
 
-Passwords are prompted locally and hidden; never pass them as command-line arguments or environment variables.
+Solana transfers are simulated and checked for network fees. Creating a new recipient associated token account also checks the required rent. This release supports the classic SPL Token Program; Token-2022 extensions and transfer-hook mints are not yet supported.
 
-## EVM networks
+## Integrating with AI Agents
 
-Supported networks: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum One and Optimism. The provider checks the returned chain ID before signing. RPC URLs can be overridden with ETHEREUM_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, and OPTIMISM_RPC_URL.
+The package exposes a plain JavaScript API and does not depend on an agent SDK. Agents can import index.js directly or use createAgentAdapter() to connect a host's secure credential provider and user-approval interface.
 
-## Swaps
+~~~javascript
+const { createAgentAdapter } = require('./index');
 
-uniswap-swap.js implements the V2-compatible swapExactTokensForETH route. The helper supports wrapped-native output only. The Base router default from the previous project is retained; other chains require an explicit verified router. Input token address is always explicit.
+const wallet = createAgentAdapter({
+  // Implement this with the agent host's secure local secret manager.
+  // Never return the password to the language model or conversation history.
+  getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
 
-The quote, minimum output, slippage, wallet, router and estimated gas are shown before approvals. If an existing non-zero allowance must be cleared, that reset has its own RESET APPROVAL confirmation. A new approval is limited to the exact input amount and has a separate APPROVE confirmation. Swap execution requires a separate SWAP confirmation.
+  // Display the exact action prompt to the user and return true only on approval.
+  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+});
 
-Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). This helper does not protect against MEV, sandwich attacks, or malicious token/router contracts.
+const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
+// await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
+~~~
 
-## Solana
+The adapter is framework-neutral. Connect the callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
 
-The Solana side uses @solana/web3.js v3 with @solana-program/token. It supports SOL transfers and classic SPL Token transfers. Token-2022 extensions and transfer-hook mints are not supported by this version. RPC URLs can be overridden with SOLANA_MAINNET_RPC_URL, SOLANA_DEVNET_RPC_URL, and SOLANA_TESTNET_RPC_URL.
+## Security Protocol
 
-## Security model and limitations
+- Private keys and mnemonics are encrypted at rest and never printed during ordinary wallet operations.
+- Passwords are not accepted through process arguments or environment variables.
+- POSIX wallet directories/files use owner-only permissions; writes are atomic and serialized.
+- Wallet names are validated, existing entries cannot be overwritten, and symbolic-link paths are rejected.
+- EVM providers verify chain IDs and check balances and estimated gas before broadcasting.
+- Contract calls are simulated before transaction data is returned.
+- Swaps show a quote and minimum output before approval or execution and use exact-amount allowances.
+- Solana transfers are simulated before signing and check network fee/rent requirements.
+- A simulation or quote is not a guarantee of successful execution. RPC responses and on-chain state can change before inclusion.
 
-- Private keys and recovery data are encrypted at rest and are not printed during ordinary wallet generation or transfer operations.
-- A dedicated recovery command requires explicit confirmation before displaying secret material.
-- Atomic store writes, a lock file, symlink checks, wallet-name validation, and owner-only POSIX permissions reduce common local file risks.
-- Transaction amounts use decimal strings and integer arithmetic.
-- EVM chain IDs, contract bytecode, balances and gas estimates are checked before signing.
-- Solana transactions are simulated and fee/rent balances checked before signing.
-- A simulation or quote is not a guarantee of execution success; RPC responses and on-chain state can change.
-- The project has not undergone an independent security audit. Use isolated wallets with limited balances.
+## Limitations
+
+- This project has not undergone an independent security audit. Use isolated wallets with limited balances.
+- Hardware-wallet signing, MPC, multisig, smart-account abstraction, automated spending policies, and Token-2022 SPL transfer support are not included.
+- Swap support is limited to the V2-compatible swapExactTokensForETH route with wrapped-native output.
 
 ## License
 
