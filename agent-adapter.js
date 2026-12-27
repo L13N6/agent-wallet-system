@@ -3,6 +3,14 @@
 const evm = require('./evm');
 const solana = require('./solana');
 const { swap } = require('./uniswap-swap');
+const sui = require('./sui');
+const bitcoin = require('./bitcoin');
+const lifi = require('./lifi');
+const portfolio = require('./portfolio');
+const security = require('./security');
+const walletManager = require('./wallet-manager');
+const walletPolicy = require('./wallet-policy');
+const auditLog = require('./audit-log');
 
 /**
  * Framework-neutral API for agent runtimes.
@@ -55,7 +63,98 @@ function createAgentAdapter({ getPassword, confirm }) {
         const password = await passwordFor(walletName, network, 'sign-transaction');
         return solana.transferToken(walletName, password, mint, to, amount, network, { confirm });
       }
-    })
+    }),
+    sui: Object.freeze({
+      async createWallet(walletName, network = 'mainnet') {
+        const password = await passwordFor(walletName, network, 'create-wallet');
+        return sui.createWallet(walletName, password, network);
+      },
+      async getBalance(walletName, network = 'mainnet') {
+        const password = await passwordFor(walletName, network, 'read-wallet');
+        return sui.getBalance(walletName, password, network);
+      },
+      async getObjects(walletName, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'read-wallet');
+        return sui.getObjects(walletName, password, network, options);
+      },
+      async transfer(walletName, to, amount, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'sign-transaction');
+        return sui.transfer(walletName, password, to, amount, network, { ...options, confirm });
+      }
+    }),
+    bitcoin: Object.freeze({
+      async createWallet(walletName, network = 'mainnet') {
+        const password = await passwordFor(walletName, network, 'create-wallet');
+        return bitcoin.createWallet(walletName, password, network);
+      },
+      async getBalance(walletName, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'read-wallet');
+        return bitcoin.getBalance(walletName, password, network, options);
+      },
+      async getUtxos(walletName, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'read-wallet');
+        return bitcoin.getUtxos(walletName, password, network, options);
+      },
+      async getHistory(walletName, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'read-wallet');
+        return bitcoin.getHistory(walletName, password, network, options);
+      },
+      async transfer(walletName, to, amount, network = 'mainnet', options = {}) {
+        const password = await passwordFor(walletName, network, 'sign-transaction');
+        return bitcoin.transfer(walletName, password, to, amount, network, { ...options, confirm });
+      }
+    }),
+    lifi: Object.freeze({
+      async getQuote(options) {
+        const password = await passwordFor(options.walletName, options.fromNetwork, 'quote-route');
+        return lifi.getQuote({ ...options, password });
+      },
+      async executeQuote(options) {
+        const password = await passwordFor(options.walletName, options.quoteResult?.sourceNetwork, 'sign-route');
+        return lifi.executeQuote({ ...options, password, confirm });
+      },
+      getStatus: lifi.getStatus
+    }),
+    portfolio: Object.freeze({
+      async getWallet(walletName, options = {}) {
+        const password = await passwordFor(walletName, options.network || 'multi-chain', 'read-wallet');
+        return portfolio.getWalletPortfolio(walletName, password, options);
+      },
+      getPublic: portfolio.getPublicPortfolio
+    }),
+    security: Object.freeze({
+      scanToken: security.scanToken,
+      scanTransaction: security.scanTransaction,
+      scanApprovals: security.scanApprovals,
+      scanDapp: security.scanDapp,
+      async revokeApproval(walletName, network, token, spender, options = {}) {
+        const password = await passwordFor(walletName, network, 'revoke-token-approval');
+        return security.revokeApproval(walletName, password, network, token, spender, { ...options, confirm });
+      }
+    }),
+    wallets: Object.freeze({
+      async list() {
+        const password = await passwordFor('__wallet_store__', 'local', 'list-wallets');
+        return walletManager.list(password);
+      },
+      async getAddress(walletName, options = {}) {
+        const password = await passwordFor(walletName, options.network || 'local', 'read-wallet');
+        return walletManager.getAddress(walletName, password, options);
+      },
+      async remove(walletName) {
+        const password = await passwordFor(walletName, 'local', 'delete-wallet');
+        if (await confirm({ phrase: 'DELETE WALLET', prompt: 'Permanently remove wallet ' + walletName + ' from the encrypted store', details: { walletName } }) !== true) throw new Error('Wallet deletion cancelled');
+        return walletManager.remove(walletName, password);
+      }
+    }),
+    policy: Object.freeze({
+      get: walletPolicy.get,
+      async set(policy) {
+        if (await confirm({ phrase: 'UPDATE WALLET POLICY', prompt: 'Apply the supplied local wallet spending policy', details: { policy } }) !== true) throw new Error('Policy update cancelled');
+        return walletPolicy.set(policy);
+      }
+    }),
+    audit: Object.freeze({ list: auditLog.list })
   });
 }
 
