@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -116,7 +116,7 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   }
   const effects = simulation.Transaction?.effects;
   if (effects?.status?.success === false) throw new Error(`Sui transaction simulation failed: ${effects.status.error || 'execution failed'}`);
-  await assertTransferAllowed({ walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), operation: 'transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), operation: 'transfer' });
   const details = { network: config.network, from, to: toAddress.toLowerCase(), asset: 'SUI', amount, gasBudget: options.gasBudget ? String(options.gasBudget) : 'SDK-estimated' };
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'SEND SUI', prompt: 'Review the simulated Sui transfer', details }) !== true) throw new Error('Transaction cancelled');
@@ -124,10 +124,11 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     const { ask } = require('./wallet-store');
     if (await ask('Type SEND SUI to broadcast this transaction: ') !== 'SEND SUI') throw new Error('Transaction cancelled');
   }
+  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `sui-${config.network}`, asset: 'SUI' });
   const result = await client.signAndExecuteTransaction({ signer, transaction: tx, include: { effects: true, balanceChanges: true } });
   const executed = result.Transaction ?? result.FailedTransaction;
   if (!executed || !executed.status?.success) throw new Error(`Sui transfer failed: ${executed?.status?.error?.message || 'unknown execution failure'}`);
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), txHash: executed.digest, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), txHash: executed.digest, reservationId: policyResult.reservationId, status: 'success' });
   return { digest: executed.digest, network: config.network, from, to: toAddress.toLowerCase(), amount, status: 'success' };
 }
 
