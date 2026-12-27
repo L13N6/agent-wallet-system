@@ -101,19 +101,30 @@ function normalizeRecipient(network, address) {
   return value.toLowerCase();
 }
 
+function enforceRecipientPolicy(config, details) {
+  if (config.requireRecipientWhitelist !== true) return;
+  const recipient = typeof details.to === 'string' ? normalizeRecipient(details.network, details.to) : '';
+  const allow = Array.isArray(config.allowedRecipients)
+    ? config.allowedRecipients.map((x) => normalizeRecipient(details.network, x)) : [];
+  if (!recipient || !allow.includes(recipient)) {
+    recordAudit({ type: 'policy.denied', walletName: details.walletName, network: details.network, asset: details.asset, amount: details.amount, to: details.to, status: 'blocked' });
+    throw new Error('Wallet policy blocked this transfer: recipient is not on the allowlist');
+  }
+}
+
+async function assertRecipientAllowed(details) {
+  const policy = readPolicy();
+  if (!policy) return { enforced: false };
+  const config = selectPolicy(policy, details.walletName, details.network) || {};
+  enforceRecipientPolicy(config, details);
+  return { enforced: true };
+}
+
 async function assertTransferAllowed(details) {
   const policy = readPolicy();
   if (!policy) return { enforced: false };
   const config = selectPolicy(policy, details.walletName, details.network) || {};
-  const recipient = typeof details.to === 'string' ? normalizeRecipient(details.network, details.to) : '';
-  if (config.requireRecipientWhitelist === true) {
-    const allow = Array.isArray(config.allowedRecipients)
-      ? config.allowedRecipients.map((x) => normalizeRecipient(details.network, x)) : [];
-    if (!recipient || !allow.includes(recipient)) {
-      recordAudit({ type: 'policy.denied', walletName: details.walletName, network: details.network, asset: details.asset, amount: details.amount, to: details.to, status: 'blocked' });
-      throw new Error('Wallet policy blocked this transfer: recipient is not on the allowlist');
-    }
-  }
+  if (details.skipRecipientWhitelist !== true) enforceRecipientPolicy(config, details);
   const amount = parseDecimal18(String(details.amount));
   const maxMap = config.maxPerTransaction || {};
   if (maxMap[details.asset] !== undefined && amount > parseDecimal18(String(maxMap[details.asset]))) {
@@ -136,4 +147,4 @@ async function assertTransferAllowed(details) {
   return { enforced: true };
 }
 
-module.exports = { assertTransferAllowed, recordAudit, readAuditLog, readPolicy, writePolicy, parseDecimal18, normalizeRecipient };
+module.exports = { assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy, writePolicy, parseDecimal18, normalizeRecipient };
