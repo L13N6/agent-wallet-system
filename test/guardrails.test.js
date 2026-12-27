@@ -36,6 +36,32 @@ test('recipient allowlists preserve case for Solana and Bitcoin base58 addresses
   );
 });
 
+test('LI.FI recipient allowlist is evaluated against the destination network policy', async () => {
+  const recipient = '0x0000000000000000000000000000000000000003';
+  guard.writePolicy({
+    version: 1,
+    default: { requireRecipientWhitelist: false },
+    wallets: {
+      w1: {
+        networks: {
+          ethereum: { requireRecipientWhitelist: true, allowedRecipients: [recipient] }
+        }
+      }
+    }
+  });
+  await guard.assertTransferAllowed({
+    walletName: 'w1', network: 'base', asset: 'USDC', amount: '1', to: recipient,
+    skipRecipientWhitelist: true
+  });
+  await guard.assertRecipientAllowed({ walletName: 'w1', network: 'ethereum', to: recipient });
+  await assert.rejects(
+    () => guard.assertRecipientAllowed({
+      walletName: 'w1', network: 'ethereum', to: '0x0000000000000000000000000000000000000004'
+    }),
+    /allowlist/
+  );
+});
+
 test('audit log reader does not silently truncate history at 5000 records', () => {
   const lines = Array.from({ length: 5005 }, (_, index) => JSON.stringify({ at: new Date().toISOString(), index }));
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, lines.join('\n') + '\n', { mode: 0o600 });
