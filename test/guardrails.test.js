@@ -30,7 +30,8 @@ test('audit log excludes secret fields', () => {
   const event = guard.recordAudit({ type: 'transfer.broadcast', walletName: 'w1', network: 'base', asset: 'ETH', amount: '0.1', to: '0x1', txHash: '0xabc', privateKey: 'must-not-persist' });
   assert.equal(event.walletName, 'w1');
   assert.equal(event.privateKey, undefined);
-  assert.equal(guard.readAuditLog().length, 1);
+  const matching = guard.readAuditLog().filter((item) => item.txHash === '0xabc');
+  assert.equal(matching.length, 1);
 });
 
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
