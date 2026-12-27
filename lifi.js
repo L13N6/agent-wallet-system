@@ -119,11 +119,12 @@ async function executeQuote(options) {
   if (!fresh.transactionRequest || !fresh.estimate || !fresh.action) throw new Error('Fresh LI.FI quote is not executable');
   if (Number(fresh.action.fromChainId) !== Number(fromConfig.chainId) || Number(fresh.action.toChainId) !== Number(toConfig.chainId)) throw new Error('Fresh LI.FI quote chain IDs mismatch');
   if (fresh.action.fromAddress?.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('Fresh quote sender mismatch');
-  await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
   const request = fresh.transactionRequest;
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
+  await assertTransferAllowed({ walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, operation: 'swap-or-bridge' });
+  await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: request.value ? BigInt(request.value) : 0n, from: wallet.address };
   await provider.call(tx);
   const gasEstimate = await provider.estimateGas(tx);
@@ -142,7 +143,6 @@ async function executeQuote(options) {
     minimumOutput: fresh.estimate.toAmountMin, route: fresh.tool,
     gasLimit: gasLimit.toString(), estimatedGasFee: ethers.formatEther(estimatedFee)
   };
-  await assertTransferAllowed({ walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, operation: 'swap-or-bridge' });
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'EXECUTE LI.FI ROUTE', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
   } else if (await ask('Type EXECUTE LI.FI ROUTE to broadcast: ') !== 'EXECUTE LI.FI ROUTE') throw new Error('LI.FI route cancelled');

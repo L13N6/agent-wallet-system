@@ -51,15 +51,20 @@ async function createWallet(walletName, password, network = 'mainnet') {
   const { btc, HDKey, bip39, wordlist } = await getDeps();
   const mnemonic = bip39.generateMnemonic(wordlist, 128);
   const seed = bip39.mnemonicToSeedSync(mnemonic);
-  const root = HDKey.fromMasterSeed(seed);
-  const child = root.derive(config.derivationPath);
-  const privateKey = child.privateKey;
-  if (!privateKey) throw new Error('Could not derive Bitcoin private key');
-  const keyHex = Buffer.from(privateKey).toString('hex');
-  const payment = btc.p2wpkh(btc.utils.pubECDSA(privateKey), config.network);
-  saveWallet(walletName, 'bitcoin', keyHex, mnemonic, password, { network: config.network, derivationPath: config.derivationPath });
-  seed.fill(0);
-  return { walletName, network: config.network, address: payment.address, addressType: 'native-segwit-p2wpkh' };
+  let privateKey;
+  try {
+    const root = HDKey.fromMasterSeed(seed);
+    const child = root.derive(config.derivationPath);
+    privateKey = child.privateKey;
+    if (!privateKey) throw new Error('Could not derive Bitcoin private key');
+    const keyHex = Buffer.from(privateKey).toString('hex');
+    const payment = btc.p2wpkh(btc.utils.pubECDSA(privateKey), config.network);
+    saveWallet(walletName, 'bitcoin', keyHex, mnemonic, password, { network: config.network, derivationPath: config.derivationPath });
+    return { walletName, network: config.network, address: payment.address, addressType: 'native-segwit-p2wpkh' };
+  } finally {
+    if (privateKey) privateKey.fill(0);
+    seed.fill(0);
+  }
 }
 
 async function getAddress(walletName, password, network = 'mainnet') {
