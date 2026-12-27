@@ -46,6 +46,17 @@ function getNetworkConfig(network = 'mainnet') {
   return { network: key, ...config };
 }
 
+function getFeeLimitSats(amountSats, options = {}) {
+  const amount = BigInt(amountSats);
+  const absoluteLimit = options.maxFeeSats === undefined ? 50000n : BigInt(options.maxFeeSats);
+  const percentBps = options.maxFeePercentBps === undefined ? 1000n : BigInt(options.maxFeePercentBps);
+  if (amount <= 0n) throw new RangeError('Bitcoin amount must be positive');
+  if (absoluteLimit <= 0n) throw new RangeError('maxFeeSats must be positive');
+  if (percentBps <= 0n || percentBps > 10000n) throw new RangeError('maxFeePercentBps must be between 1 and 10000');
+  const proportionalLimit = amount * percentBps / 10000n;
+  return proportionalLimit < absoluteLimit ? proportionalLimit : absoluteLimit;
+}
+
 async function createWallet(walletName, password, network = 'mainnet') {
   const config = getNetworkConfig(network);
   const { btc, HDKey, bip39, wordlist } = await getDeps();
@@ -134,12 +145,12 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     tx.sign(privateKey);
     tx.finalize();
     const actualFee = BigInt(tx.fee);
-    const maxFee = options.maxFeeSats === undefined ? 1000000n : BigInt(options.maxFeeSats);
-    if (actualFee > maxFee) throw new Error(`Estimated Bitcoin fee ${actualFee} sats exceeds configured maximum ${maxFee} sats`);
+    const maxFee = getFeeLimitSats(rawAmount, options);
+    if (actualFee > maxFee) throw new Error(`Estimated Bitcoin fee ${actualFee} sats exceeds the configured absolute/proportional cap of ${maxFee} sats`);
     const details = {
       network: config.network, from: payment.address, to: toAddress,
       amountBTC: amount, amountSats: rawAmount.toString(), feeSats: actualFee.toString(),
-      feeRateSatVb: String(feePerByte), transactionId: tx.id
+      maxFeeSats: maxFee.toString(), feeRateSatVb: String(feePerByte), transactionId: tx.id
     };
     await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
     if (typeof options.confirm === 'function') {
@@ -156,4 +167,4 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   }
 }
 
-module.exports = { NETWORKS, getNetworkConfig, createWallet, getAddress, getProvider, getBalance, getUtxos, getHistory, transfer };
+module.exports = { NETWORKS, getNetworkConfig, getFeeLimitSats, createWallet, getAddress, getProvider, getBalance, getUtxos, getHistory, transfer };
