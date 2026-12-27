@@ -34,21 +34,25 @@ npm run test:all
 
 ## Register the MCP server
 
-Muse Code reads user settings from `~/.config/muse/settings.json`, or `$XDG_CONFIG_HOME/muse/settings.json`. Merge this entry into the existing `mcp_servers` object; preserve other settings:
+Muse Code reads user settings from `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/settings.json`. Merge this entry into the existing settings and preserve unrelated entries. The current canonical format requires `schema_version: 1` and the `mcpServers` root key:
 
 ```json
 {
-  "mcp_servers": {
+  "schema_version": 1,
+  "mcpServers": {
     "agent-wallet-system": {
-      "transport": "stdio",
+      "type": "stdio",
       "command": "node",
       "args": ["/absolute/path/to/agent-wallet-system/muse-mcp-server.js"],
+      "cwd": "/absolute/path/to/agent-wallet-system",
       "enabled": true,
-      "mode": "required"
+      "required": true
     }
   }
 }
 ```
+
+Muse Code also accepts legacy `mcp_servers`, `transport` and `mode` spellings in user settings, but the canonical form above is preferred. The `schema_version` field must not be omitted.
 
 Use the absolute path inside the workspace. Start a new interactive Muse Code session and enter the wallet-store password into the hidden terminal prompt once. Run `/mcp` and check that the `agent-wallet-system` tools are listed.
 
@@ -72,7 +76,9 @@ Existing configured limits are preserved. The tool returns the public address an
 
 Muse can invoke `evm_send_native` and `evm_send_token`. The local engine validates the selected chain, checks balance and gas, simulates token transfer, enforces mandatory per-transaction and daily-spend limits, signs with its local wallet, broadcasts and checks the receipt. Native and token transfer limits are mandatory for this bridge; missing limits cause the operation to fail closed. ERC-20 limits are keyed by the token symbol returned by the contract. The agent cannot change its own limits through MCP.
 
-The user does not connect MetaMask and does not submit a wallet signature for each transaction. This is different from Muse's host-level tool approval. Muse Code's Auto-review profile lets its approval judge decide eligible side-effecting calls automatically, but it may fall back to a human when a call is not eligible or the judge is unavailable. Keep the wallet limits enabled regardless of the host approval profile. Do not disable the sandbox or use `--yolo` to make wallet tools work.
+The user does not connect MetaMask and does not submit a wallet signature for each transaction. This is different from Muse's host-level tool approval. Muse Code's Auto-review profile controls eligible tool-call approvals; it does not change model-level custody rules or grant permission to use a wallet that the active agent policy has locked.
+
+**Important compatibility boundary:** a stdio MCP server runs as an ordinary child process with the user's privileges and is outside Muse Code's shell sandbox. The local signer process can decrypt the workspace keystore and sign transactions. Therefore, a policy that forbids an agent-controlled process from holding or using wallet keys will reject this workspace-local model even though the key is encrypted at rest and never returned in MCP output. Do not try to bypass that policy by changing tool descriptions, disabling the sandbox or using `--yolo`. In that environment, use an independent TEE/MPC signer; the key must remain outside the Muse workspace and outside the agent-controlled process. Keep wallet limits enabled regardless of the host approval profile.
 
 ## Current scope
 
