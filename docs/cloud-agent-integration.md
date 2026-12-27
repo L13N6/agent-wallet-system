@@ -83,6 +83,40 @@ The service marks an unknown broadcast outcome as execution_unknown and explicit
 For serverless persistence, createDynamoDbIntentStore() accepts an AWS SDK v3 DynamoDB client and GetCommand, TransactWriteCommand and UpdateCommand constructors by dependency injection. It stores the intent record and agent-scoped idempotency item using a DynamoDB transaction, then uses a conditional status update to serialize approvals/execution. The table must have string partition key pk and string sort key sk; enable TTL on the numeric ttl attribute. The in-memory store is for tests only.
 
 
+
+### Minimum cloud EVM policy
+
+For example, a Sepolia test wallet could use a restrictive policy like this (replace the addresses and amounts with values intentionally approved by the wallet owner):
+
+```json
+{
+  "version": 1,
+  "default": {},
+  "wallets": {
+    "treasury": {
+      "networks": {
+        "ethereum-sepolia": {
+          "maxPerTransaction": {
+            "ETH": "0.02",
+            "0x0000000000000000000000000000000000000000": "25"
+          },
+          "dailySpendLimits": {
+            "ETH": "0.05",
+            "0x0000000000000000000000000000000000000000": "50"
+          },
+          "requireRecipientWhitelist": true,
+          "allowedRecipients": [
+            "0x0000000000000000000000000000000000000002"
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+The ERC-20 address shown above is a placeholder; replace it with the exact token contract address on the selected chain. The per-transaction and daily limit keys must match the native symbol or lower-case token contract address exactly. The daily limit reserves spend before owner approval, and the reservation is released on decline, expiry, policy rejection or a known pre-broadcast failure.
+
 ## EVM transaction handler wiring
 
 The EVM cloud executor is exported through createEvmIntentCallbacks(). It retrieves the encrypted wallet-store password from a trusted backend provider separately for preparation and execution; it never accepts a password or key from an agent request.

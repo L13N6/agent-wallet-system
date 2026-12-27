@@ -19,6 +19,20 @@ test('cloud policy fails closed when no policy file exists', async () => {
   }, { requirePolicy: true }), /policy is missing/);
 });
 
+test('cloud policy requires per-transaction and daily caps for each asset', async () => {
+  guard.writePolicy({ version: 1, default: { maxPerTransaction: { ETH: '1' } } });
+  await assert.rejects(() => guard.assertTransferAllowed({
+    walletName: 'cloud-wallet', network: 'ethereum-sepolia', asset: 'ETH',
+    amount: '0.25', to: '0x0000000000000000000000000000000000000001'
+  }, { requirePolicy: true }), /dailySpendLimits must be configured/);
+
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '2' } } });
+  await assert.rejects(() => guard.assertTransferAllowed({
+    walletName: 'cloud-wallet', network: 'ethereum-sepolia', asset: 'ETH',
+    amount: '0.25', to: '0x0000000000000000000000000000000000000001'
+  }, { requirePolicy: true }), /maxPerTransaction must be configured/);
+});
+
 test('cloud policy returns a stable hash and revalidates before execution', async () => {
   guard.writePolicy({ version: 1, default: { maxPerTransaction: { ETH: '1' }, dailySpendLimits: { ETH: '2' } } });
   const details = { walletName: 'cloud-wallet', network: 'ethereum-sepolia', asset: 'ETH', amount: '0.25', to: '0x0000000000000000000000000000000000000001' };

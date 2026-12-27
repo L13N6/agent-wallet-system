@@ -311,6 +311,13 @@ function revalidateTransferPolicy({ reservationId, details, policyHash }) {
     if (details.skipRecipientWhitelist !== true) enforceRecipientPolicy(config, details);
     const amount = parseDecimal18(String(details.amount));
     const maxMap = config.maxPerTransaction || {};
+    const dailyMap = config.dailySpendLimits || {};
+    if (options.requirePolicy === true && maxMap[details.asset] === undefined) {
+      throw new Error('Cloud transaction blocked: maxPerTransaction must be configured for ' + details.asset);
+    }
+    if (options.requirePolicy === true && dailyMap[details.asset] === undefined) {
+      throw new Error('Cloud transaction blocked: dailySpendLimits must be configured for ' + details.asset);
+    }
     if (maxMap[details.asset] !== undefined && amount > parseDecimal18(String(maxMap[details.asset]))) {
       throw new Error('Cloud transaction blocked: maxPerTransaction policy failed');
     }
