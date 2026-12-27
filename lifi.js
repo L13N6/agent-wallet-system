@@ -21,6 +21,8 @@ function sameTokenAddress(left, right) {
   return NATIVE_TOKEN_ALIASES.has(a) && NATIVE_TOKEN_ALIASES.has(b) ? true : a === b;
 }
 
+function shouldRefreshAllowance(currentAllowance) { return BigInt(currentAllowance) > 0n; }
+
 function validateNativeValue(inputToken, fromAmount, transactionValue) {
   const token = String(inputToken || '').toLowerCase();
   const amount = BigInt(fromAmount);
@@ -180,11 +182,11 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
   const token = new ethers.Contract(tokenAddress, ERC20_ABI, wallet);
   const amount = BigInt(quote.action.fromAmount);
   let current = await token.allowance(wallet.address, spender);
-  if (current >= amount) return null;
 
-  // Some ERC-20 contracts (for example, USDT-style tokens) require an existing
-  // non-zero allowance to be reset before a new allowance can be set.
-  if (current > 0n) {
+  // Replace every pre-existing allowance, including one that appears exact.
+  // This prevents a stale approval from surviving a cancelled/new route.
+  // Some ERC-20 contracts (for example, USDT-style tokens) require zero first.
+  if (shouldRefreshAllowance(current)) {
     const resetRequest = {
       to: tokenAddress,
       data: token.interface.encodeFunctionData('approve', [spender, 0n]),
@@ -419,6 +421,6 @@ async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
 
 module.exports = {
   NATIVE_TOKEN, UNISWAP_PERMIT2_SPENDER, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext,
-  validateNativeValue, assertTrustedLifiTarget,
+  validateNativeValue, shouldRefreshAllowance, assertTrustedLifiTarget,
   assertTrustedApprovalSpender, getQuote, executeQuote, getStatus
 };
