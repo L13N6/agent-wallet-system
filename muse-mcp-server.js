@@ -49,7 +49,7 @@ function validNetwork(value) {
   return value;
 }
 function validAmount(value) {
-  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$/.test(value) || /^0(?:\\.0+)?$/.test(value)) throw new Error('Invalid positive decimal amount');
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/.test(value) || /^0(?:\.0+)?$/.test(value)) throw new Error('Invalid positive decimal amount');
   return value;
 }
 
