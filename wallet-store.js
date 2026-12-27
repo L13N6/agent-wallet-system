@@ -34,8 +34,10 @@ function saveWallet(name, chain, privateKey, mnemonic, password) {
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     wallets = decrypt(raw, password);
   }
+  if (wallets[name]) throw new Error(`Wallet '${name}' sudah ada, tidak ditimpa`);
   wallets[name] = { chain, privateKey, mnemonic, createdAt: new Date().toISOString() };
-  fs.writeFileSync(STORE_PATH, encrypt(wallets, password));
+  fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(STORE_PATH, encrypt(wallets, password), { mode: 0o600 });
   fs.chmodSync(STORE_PATH, 0o600);
   console.log(`Wallet '${name}' saved.`);
 }
@@ -59,4 +61,23 @@ function listWallets(password) {
   }));
 }
 
-module.exports = { saveWallet, loadWallet, listWallets };
+// Input hanya dari terminal interaktif; hidden = tidak tampil di layar
+function ask(question, hidden = false) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Jalankan sendiri di terminal');
+  const readline = require('readline');
+  let muted = false;
+  const output = new (require('stream').Writable)({
+    write(chunk, enc, cb) { if (!muted) process.stdout.write(chunk, enc); cb(); }
+  });
+  const rl = readline.createInterface({ input: process.stdin, output, terminal: true });
+  return new Promise((resolve) => {
+    rl.question(question, (answer) => {
+      rl.close();
+      if (hidden) process.stdout.write('\n');
+      resolve(answer);
+    });
+    muted = hidden;
+  });
+}
+
+module.exports = { saveWallet, loadWallet, listWallets, ask };
