@@ -22,13 +22,14 @@ function parseDecimal18(value) {
   return BigInt(whole) * 10n ** 18n + BigInt(fraction.padEnd(18, '0'));
 }
 
-function readAuditLog(limit = 5000) {
+function readAuditLog(limit = Number.POSITIVE_INFINITY) {
   const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
   try {
     const stat = fs.lstatSync(filePath);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Audit log must be a regular file');
-    return fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean).slice(-limit)
-      .map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+    const lines = fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean);
+    const selected = Number.isFinite(limit) ? lines.slice(-Math.max(0, Math.floor(limit))) : lines;
+    return selected.map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
   } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
@@ -91,13 +92,23 @@ function selectPolicy(policy, walletName, network) {
   return { ...(policy.default || {}), ...walletPolicy, ...networkPolicy };
 }
 
+function normalizeRecipient(network, address) {
+  const value = String(address || '');
+  const chain = String(network || '').toLowerCase();
+  // Base58 addresses are case-sensitive. Do not case-fold Solana or Bitcoin recipients.
+  if (chain === 'solana' || chain.startsWith('solana-') ||
+      chain === 'bitcoin' || chain.startsWith('bitcoin-')) return value;
+  return value.toLowerCase();
+}
+
 async function assertTransferAllowed(details) {
   const policy = readPolicy();
   if (!policy) return { enforced: false };
   const config = selectPolicy(policy, details.walletName, details.network) || {};
-  const recipient = typeof details.to === 'string' ? details.to.toLowerCase() : '';
+  const recipient = typeof details.to === 'string' ? normalizeRecipient(details.network, details.to) : '';
   if (config.requireRecipientWhitelist === true) {
-    const allow = Array.isArray(config.allowedRecipients) ? config.allowedRecipients.map((x) => String(x).toLowerCase()) : [];
+    const allow = Array.isArray(config.allowedRecipients)
+      ? config.allowedRecipients.map((x) => normalizeRecipient(details.network, x)) : [];
     if (!recipient || !allow.includes(recipient)) {
       recordAudit({ type: 'policy.denied', walletName: details.walletName, network: details.network, asset: details.asset, amount: details.amount, to: details.to, status: 'blocked' });
       throw new Error('Wallet policy blocked this transfer: recipient is not on the allowlist');
@@ -125,4 +136,4 @@ async function assertTransferAllowed(details) {
   return { enforced: true };
 }
 
-module.exports = { assertTransferAllowed, recordAudit, readAuditLog, readPolicy, writePolicy, parseDecimal18 };
+module.exports = { assertTransferAllowed, recordAudit, readAuditLog, readPolicy, writePolicy, parseDecimal18, normalizeRecipient };
