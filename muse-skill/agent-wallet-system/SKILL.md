@@ -15,7 +15,9 @@ This is not a local private-key signer. Installing this skill does not itself cr
 
 ## Muse wallet provider
 
-For wallet actions in Muse, use Bankr's official Muse integration:
+For wallet actions in Muse, use Bankr's official Muse integration. First read and follow the full official Bankr skill at https://bankr.bot/skill.md, including its referenced files; do not copy only the entry-point SKILL.md because its references are part of the operating instructions. Keep the Bankr skill installed separately from this Agent Wallet System skill.
+
+Official integration references:
 
 - Muse connection guide: https://docs.bankr.bot/guides/connect-bankr-to-muse/
 - Bankr skill: https://bankr.bot/skill.md
@@ -29,7 +31,7 @@ Do not use \`local-agent-mcp-server.js\`, \`wallet-cli.js\`, \`generate.js\`, \`
 
 When the user asks to create or connect a wallet:
 
-1. Check whether the Bankr CLI is available with \`bankr --version\` and whether a credential is already connected with \`bankr whoami\`. Do not ask the user to paste a key into chat.
+1. Read and follow the complete official Bankr skill at https://bankr.bot/skill.md, including its references folder. Then check whether the Bankr CLI is available with \`bankr --version\` and whether a credential is already connected with \`bankr whoami\`. Do not ask the user to paste a key into chat.
 2. If no Bankr account exists, explain that signing up at https://bankr.bot provisions the Bankr wallet (EVM address across supported EVM chains and a Solana wallet). The user should create a dedicated account for Muse, separate from their primary wallet.
 3. The user creates an API key at https://bankr.bot/api-keys. For read-only portfolio use, a read-only key is sufficient. For transfers or swaps, the key must have Wallet API enabled and read-write access. Agent API is only needed for natural-language Bankr agent prompts; typed Wallet API CLI commands do not require it.
 4. Ask the user to add the key through Muse's Secure Credentials Store under the exact name \`BANKR_API_KEY\`. Never ask them to paste it into chat or save it in a workspace file, shell history, project config, or skill file.

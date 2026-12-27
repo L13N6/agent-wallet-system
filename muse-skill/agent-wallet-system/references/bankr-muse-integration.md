@@ -4,7 +4,9 @@
 
 Follow the maintained guide: https://docs.bankr.bot/guides/connect-bankr-to-muse/
 
-Bankr instructs Muse to read https://bankr.bot/skill.md, use the Bankr CLI for deterministic operations, and put \`BANKR_API_KEY\` in Muse Secure Credentials Store. The credential must never be pasted into a conversation.
+Read and install/load the complete Bankr skill from https://bankr.bot/skill.md, including all referenced files in the official \`bankr/\` skill folder. The entry-point file alone is not the complete skill.
+
+Bankr instructs Muse to use the Bankr CLI for deterministic operations and put \`BANKR_API_KEY\` in Muse Secure Credentials Store. The credential must never be pasted into a conversation.
 
 ## Wallet provisioning
 

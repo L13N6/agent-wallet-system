@@ -15,7 +15,7 @@ This package gives Muse a practical wallet workflow through Bankr's officially d
 
 Give Muse this ZIP or the GitHub folder and ask it to install the skill folder, then verify it can load \`SKILL.md\`.
 
-After installation, connect Bankr using its official Muse guide:
+After installation, install/load the complete official Bankr skill (including its references) and connect Bankr using its official Muse guide:
 
 https://docs.bankr.bot/guides/connect-bankr-to-muse/
 
