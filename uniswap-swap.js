@@ -4,6 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { getProvider, assertNetwork, getNetworkConfig } = require('./evm');
 const { validateSlippageBps, parseUnitsExact } = require('./lib/amounts');
+const { assertTransferAllowed, recordAudit } = require('./guardrails');
 
 const ROUTER_ABI = [
   'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] calldata path,address to,uint256 deadline) external returns (uint256[] memory amounts)',
@@ -118,6 +119,7 @@ async function swap(options = {}) {
   const deadline = Math.floor(Date.now() / 1000) + deadlineSeconds;
   let allowance = await inputToken.allowance(wallet.address, chosenRouter);
   const needsApproval = allowance < amountIn;
+  await assertTransferAllowed({ walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, operation: 'swap' });
 
   console.log('Network: ' + network + ' (chainId ' + chainId + ')');
   console.log('Wallet: ' + wallet.address);
@@ -162,6 +164,7 @@ async function swap(options = {}) {
     const approvalTx = await inputToken.approve(chosenRouter, amountIn, { gasLimit: approvalGas * 120n / 100n });
     const approvalReceipt = await approvalTx.wait();
     if (!approvalReceipt || approvalReceipt.status !== 1) throw new Error('Token approval failed');
+    recordAudit({ type: 'token.approval', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: approvalTx.hash, status: 'success' });
     allowance = await inputToken.allowance(wallet.address, chosenRouter);
     if (allowance < amountIn) throw new Error('Token allowance did not reach the required amount');
   }
@@ -186,6 +189,7 @@ async function swap(options = {}) {
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Swap transaction failed on-chain');
+  recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, status: 'success' });
   console.log('Swap confirmed: ' + tx.hash + ' (block ' + receipt.blockNumber + ')');
   return {
     hash: tx.hash,

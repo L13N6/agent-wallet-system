@@ -5,5 +5,13 @@ module.exports = Object.freeze({
   evm: require('./evm'),
   solana: require('./solana'),
   swap: require('./uniswap-swap'),
-  createAgentAdapter: require('./agent-adapter').createAgentAdapter
+  createAgentAdapter: require('./agent-adapter').createAgentAdapter,
+  sui: require('./sui'),
+  bitcoin: require('./bitcoin'),
+  lifi: require('./lifi'),
+  portfolio: require('./portfolio'),
+  security: require('./security'),
+  auditLog: require('./audit-log'),
+  walletManager: require('./wallet-manager'),
+  walletPolicy: require('./wallet-policy')
 });
