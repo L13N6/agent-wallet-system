@@ -31,11 +31,17 @@ async function getEvmPortfolio(address, network = 'ethereum', tokenAddresses = [
   return { address: ethers.getAddress(address), network, assets };
 }
 
+function selectEvmPortfolioNetworks(options = {}) {
+  if (Array.isArray(options.networks)) return [...options.networks];
+  if (typeof options.network === 'string' && options.network.length > 0) return [options.network];
+  return ['ethereum', 'base', 'arbitrum', 'optimism', 'bsc', 'polygon', 'avalanche', 'xlayer'];
+}
+
 async function getWalletPortfolio(walletName, password, options = {}) {
   const wallet = loadWallet(walletName, password);
   if (wallet.chain === 'evm') {
     const address = new ethers.Wallet(wallet.privateKey).address;
-    const networks = options.networks || ['ethereum', 'base', 'arbitrum', 'optimism', 'bsc', 'polygon', 'avalanche', 'xlayer'];
+    const networks = selectEvmPortfolioNetworks(options);
     const reports = await Promise.all(networks.map((network) => getEvmPortfolio(address, network, (options.tokens && options.tokens[network]) || [], options)));
     return { walletName, chain: 'evm', address, reports };
   }
@@ -84,4 +90,4 @@ async function getPublicPortfolio(request) {
   return { results };
 }
 
-module.exports = { getEvmPortfolio, getWalletPortfolio, getPublicPortfolio };
+module.exports = { getEvmPortfolio, getWalletPortfolio, getPublicPortfolio, selectEvmPortfolioNetworks };

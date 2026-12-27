@@ -22,3 +22,11 @@ test('public entry point loads all supported modules', () => {
   assert.equal(typeof api.walletManager.list, 'function');
   assert.equal(typeof api.walletPolicy.get, 'function');
 });
+
+
+test('EVM portfolio honours a single explicit network and preserves explicit multi-network selection', () => {
+  const { selectEvmPortfolioNetworks } = require('../portfolio');
+  assert.deepEqual(selectEvmPortfolioNetworks({ network: 'ethereum-sepolia' }), ['ethereum-sepolia']);
+  assert.deepEqual(selectEvmPortfolioNetworks({ networks: ['base', 'ethereum-sepolia'] }), ['base', 'ethereum-sepolia']);
+  assert.deepEqual(selectEvmPortfolioNetworks({}), ['ethereum', 'base', 'arbitrum', 'optimism', 'bsc', 'polygon', 'avalanche', 'xlayer']);
+});

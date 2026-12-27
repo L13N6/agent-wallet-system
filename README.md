@@ -85,11 +85,11 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | recovery.js | Explicitly confirmed recovery-material export for offline backup. |
 | index.js | CommonJS entry point for all modules. |
 
-## Cloud Agent REST API (Read-only)
+## Cloud Agent API
 
-The repository includes a serverless-compatible HTTP handler for cloud agents. It exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. Every route requires a high-entropy bearer token. The API accepts GET requests only and intentionally exposes no transfers, swaps, bridges, imports, wallet deletion, or policy writes until a durable asynchronous approval flow is implemented.
+The read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. Separate transaction-intent handlers support policy-bound EVM transfer preparation and a finalizer intended for Muse Sensitive Write review. The finalizer must not be classified as an ordinary Write or allowed without per-use approval.
 
-The OpenAPI contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml), and the runtime/storage boundary is documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). The current encrypted wallet store is file-backed, so a cloud deployment must mount persistent storage; ephemeral serverless filesystem paths are not a supported wallet database.
+The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the focused Muse connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
 
 ## Transaction intents and owner approval
 
@@ -98,6 +98,11 @@ A separate transaction-intent protocol is available for cloud deployments. The a
 The protocol requires an atomic persistent store. A DynamoDB store adapter is included and uses conditional writes/transactions for idempotency and one-time status transitions. The in-memory store is only for tests. The repository includes policy-bound EVM native-asset and ERC-20 prepare/execute callbacks through `createEvmIntentCallbacks()`; they require an explicit wallet policy with both `maxPerTransaction` and `dailySpendLimits` entries for the selected asset, then revalidate its hash before signing. EVM owner approval can be verified with `createEvmApprovalVerifier()`, which checks an EIP-191 message signature against an owner-address resolver. The default read-only REST handler remains separate from the transaction-intent and owner-approval handlers. Solana, Sui, Bitcoin, EVM swaps and LI.FI bridges still require separate cloud execution adapters.
 
 See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
+
+## Installation guides
+
+- [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
+- [Install in the Muse.ai cloud workspace](docs/INSTALL-MUSE-CLOUD.md). This guide keeps wallet data inside the workspace rather than `$HOME/.agent-wallet-system`.
 
 ## Requirements
 
@@ -135,6 +140,12 @@ Generate an EVM wallet:
 
 ~~~bash
 node generate.js treasury-evm
+~~~
+
+For a fresh installation, run the required first-run test wallet onboarding. It creates an EVM wallet, verifies its public address, and reads its portfolio on Ethereum Sepolia:
+
+~~~bash
+npm run onboard:test-wallet -- test-evm ethereum-sepolia
 ~~~
 
 Generate a Solana wallet:

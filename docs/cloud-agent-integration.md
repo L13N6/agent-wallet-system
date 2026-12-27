@@ -6,6 +6,10 @@ The repository includes serverless-compatible handlers for the read-only API, cl
 
 The read-only handler remains GET-only. Cloud EVM transfers use a prepared intent followed by a separate Sensitive Write finalizer, while signature-based owner approval remains available as an alternative. The intent binds the immutable payload hash, summary hash, combined approval hash, policy hash, one-time nonce, owner identity and expiry. Transfers fail closed when the wallet policy is missing or changes before broadcast.
 
+## Muse workspace storage
+
+For installation in Muse.ai cloud, use the persistent workspace rather than the default `~/.agent-wallet-system` path. Follow [the Muse cloud installation guide](INSTALL-MUSE-CLOUD.md). It installs the repository inside the workspace and uses `scripts/muse-cli.sh` to redirect the encrypted wallet store, policy file and audit log into `$HOME/workspace/.agent-wallet-system/` (or the explicitly configured `MUSE_WORKSPACE_DIR`). Do not invoke the raw CLI without the helper unless all three storage variables are exported in that shell.
+
 ## API surface
 
 The handler exported as createAgentApiHandler() accepts API Gateway HTTP API v2 and REST API v1 event shapes. It supports:
