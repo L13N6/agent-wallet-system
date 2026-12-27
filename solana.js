@@ -13,9 +13,25 @@ const RPC = Object.freeze({
   testnet: process.env.SOLANA_TESTNET_RPC_URL || 'https://api.testnet.solana.com'
 });
 
+const CLUSTER_GENESIS_HASHES = Object.freeze({
+  mainnet: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+  testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY'
+});
+
 function getConnection(network = 'mainnet', rpcUrl) {
   if (!RPC[network] && !rpcUrl) throw new Error("Unknown Solana network '" + network + "'");
   return new Connection(rpcUrl || RPC[network], 'confirmed');
+}
+
+async function assertCluster(connection, network) {
+  const expected = CLUSTER_GENESIS_HASHES[network];
+  if (!expected) throw new Error("Unknown Solana cluster '" + network + "'");
+  const actual = await connection.getGenesisHash();
+  if (actual !== expected) {
+    throw new Error("Solana RPC cluster mismatch: expected " + network + " genesis hash " + expected + " but received " + actual);
+  }
+  return actual;
 }
 
 async function getKeypair(walletName, password) {
@@ -43,6 +59,7 @@ function formatUnits(value, decimals) {
 
 async function getBalance(walletName, password, network = 'mainnet') {
   const connection = getConnection(network);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const lamports = await connection.getBalance(keypair.publicKey, 'confirmed');
   return { address: keypair.publicKey.toBase58(), network, balance: formatUnits(lamports, 9), symbol: 'SOL' };
@@ -78,6 +95,7 @@ async function requireConfirmation(options, phrase, prompt, details = {}) {
 
 async function transfer(walletName, password, toAddress, amount, network = 'mainnet', options = {}) {
   const connection = getConnection(network, options.rpcUrl);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const recipient = new PublicKey(toAddress);
   const lamports = parseUnitsExact(amount, 9);
@@ -105,6 +123,7 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
 
 async function transferToken(walletName, password, tokenMint, toAddress, amount, network = 'mainnet', options = {}) {
   const connection = getConnection(network, options.rpcUrl);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const mint = new PublicKey(tokenMint);
   const recipient = new PublicKey(toAddress);
@@ -176,4 +195,4 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
   return { signature, network, destinationTokenAccount: destinationAta, status: 'confirmed' };
 }
 
-module.exports = { getConnection, getKeypair, getBalance, transfer, transferToken };
+module.exports = { RPC, CLUSTER_GENESIS_HASHES, getConnection, assertCluster, getKeypair, getBalance, transfer, transferToken };
