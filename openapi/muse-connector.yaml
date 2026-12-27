@@ -1,0 +1,308 @@
+openapi: 3.1.0
+info:
+  title: Agent Wallet System — Muse Connector
+  version: 1.0.0
+  description: >
+    Muse connector for policy-bound EVM transfers. Preparing an intent does not
+    sign or broadcast. The separate execute operation is a Sensitive Write and
+    must be reviewed by Muse for per-use approval before it is enabled.
+servers:
+  - url: https://api.example.com
+    description: Replace with the deployed HTTPS API Gateway base URL.
+security:
+  - AgentBearerAuth: []
+paths:
+  /v1/transaction-intents:
+    post:
+      operationId: createTransactionIntent
+      summary: Write — prepare an EVM transfer intent without broadcasting
+      description: >
+        WRITE. Creates a short-lived transaction intent and daily-spend
+        reservation. It validates wallet policy, chain, balance, recipient,
+        simulation and maximum fee. It never signs or broadcasts. Do not use
+        this operation unless the user explicitly requested this transfer.
+        The resulting intent expires if it is not finalized within its TTL.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Unique key for this transfer preparation attempt.
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/NativeTransferIntentRequest'
+                - $ref: '#/components/schemas/TokenTransferIntentRequest'
+      responses:
+        '201':
+          description: Transaction intent prepared; no signature or broadcast was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Wallet policy did not permit preparation.
+        '409':
+          description: Idempotency key was already used for a different request.
+  /v1/transaction-intents/{intentId}:
+    get:
+      operationId: getTransactionIntent
+      summary: Read — retrieve the prepared transaction summary and status
+      description: >
+        READ. Returns the safe transaction summary, hashes, expiry and status.
+        Show the complete summary to the user before invoking the Sensitive
+        Write finalizer. Copy the summary object unchanged into approvedSummary.
+      parameters:
+        - $ref: '#/components/parameters/IntentId'
+      responses:
+        '200':
+          description: Safe intent summary and current state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntentResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Intent not found for this connector identity.
+  /v1/transaction-intents/{intentId}/execute:
+    post:
+      operationId: executeSensitiveEvmTransfer
+      summary: Sensitive Write — sign and broadcast one prepared EVM transfer
+      description: >
+        SENSITIVE WRITE — REQUEST THIS CLASSIFICATION DURING MUSE CONNECTOR
+        REVIEW. Muse must ask for Allow once or Deny on every invocation. This
+        tool must never be configured for Always allow. Before calling it,
+        clearly present the exact wallet, network, chain ID, sender, recipient,
+        asset or token contract, amount, maximum estimated fee and gas limit.
+        Pass the exact summary returned by getTransactionIntent as
+        approvedSummary, with no modifications. The backend checks the summary
+        commitment, payload hash, expiry and current wallet policy before it
+        signs and broadcasts the immutable prepared payload. A changed amount,
+        recipient, fee, network, token or any other summary field is rejected.
+        If the user denies the Sentinel prompt, do not retry or invoke this tool.
+        The backend records the execution path, but does not validate a
+        cryptographic Sentinel receipt because no such receipt contract is
+        published by Muse's connector API documentation.
+      parameters:
+        - $ref: '#/components/parameters/IntentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approvedSummary]
+              properties:
+                approvedSummary:
+                  $ref: '#/components/schemas/ApprovedTransactionSummary'
+      responses:
+        '200':
+          description: Transaction submission result and transaction hash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResponse'
+        '202':
+          description: Broadcast outcome is unknown; reconcile chain status before any retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Wallet policy blocked the transfer.
+        '409':
+          description: Summary changed, approval already consumed, or intent already decided.
+        '410':
+          description: Intent expired; no signing or broadcast occurred.
+components:
+  securitySchemes:
+    AgentBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque API token
+      description: >
+        High-entropy connector token. Store it only in Muse Secure Credentials
+        Store. Never reveal it in prompts, tool descriptions, or tool outputs.
+  parameters:
+    IntentId:
+      name: intentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    NativeTransferIntentRequest:
+      type: object
+      additionalProperties: false
+      required: [operation, walletName, network, to, amount]
+      properties:
+        operation:
+          type: string
+          const: evm.transferNative
+        walletName:
+          type: string
+          pattern: '^[a-zA-Z0-9._-]{1,64}$'
+        network:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Explicit supported EVM network identifier, e.g. ethereum-sepolia.
+        to:
+          type: string
+          pattern: '^0x[a-fA-F0-9]{40}$'
+        amount:
+          type: string
+          pattern: '^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$'
+    TokenTransferIntentRequest:
+      type: object
+      additionalProperties: false
+      required: [operation, walletName, network, tokenAddress, to, amount]
+      properties:
+        operation:
+          type: string
+          const: evm.transferToken
+        walletName:
+          type: string
+          pattern: '^[a-zA-Z0-9._-]{1,64}$'
+        network:
+          type: string
+          minLength: 1
+          maxLength: 64
+        tokenAddress:
+          type: string
+          pattern: '^0x[a-fA-F0-9]{40}$'
+        to:
+          type: string
+          pattern: '^0x[a-fA-F0-9]{40}$'
+        amount:
+          type: string
+          pattern: '^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$'
+    ApprovedTransactionSummary:
+      type: object
+      additionalProperties: false
+      required: [operation, walletName, network, chainId, from, to, asset, amount, estimatedMaximumFee, gasLimit]
+      properties:
+        operation:
+          type: string
+          enum: [evm.transferNative, evm.transferToken]
+        walletName:
+          type: string
+        network:
+          type: string
+        chainId:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        asset:
+          type: string
+          description: Native symbol or lower-case ERC-20 contract address used by wallet policy.
+        amount:
+          type: string
+        estimatedMaximumFee:
+          type: string
+        gasLimit:
+          type: string
+        tokenAddress:
+          type: string
+        tokenSymbol:
+          type: string
+    IntentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          properties:
+            intentId:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown]
+            summary:
+              $ref: '#/components/schemas/ApprovedTransactionSummary'
+            payloadHash:
+              type: string
+            summaryHash:
+              type: string
+            approvalHash:
+              type: string
+            policyHash:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            expiresAt:
+              type: integer
+            updatedAt:
+              type: string
+              format: date-time
+    ExecutionResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          properties:
+            intentId:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [submitted, confirmed]
+            approvalMethod:
+              type: string
+              const: muse_sentinel_sensitive_write
+            transaction:
+              type: object
+              properties:
+                status:
+                  type: string
+                txHash:
+                  type: string
+                network:
+                  type: string
+                chainId:
+                  type: string
+    ErrorResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [error]
+          properties:
+            error:
+              type: string
+    responses:
+      Unauthorized:
+        description: Missing or invalid bearer token.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorResponse'
+      BadRequest:
+        description: Invalid request parameters or body.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorResponse'

@@ -19,7 +19,7 @@ The handler exported as createAgentApiHandler() accepts API Gateway HTTP API v2 
 - GET /v1/policy
 - GET /v1/security/tokens/{network}/{tokenAddress}
 
-See openapi/agent-api.yaml for the connector contract.
+See openapi/agent-api.yaml for the complete backend API contract. Use openapi/muse-connector.yaml as the minimal three-operation specification for submitting the Muse connector.
 
 Every route requires a bearer token with at least 32 UTF-8 bytes. The handler compares token digests in constant time, accepts GET only, rejects request bodies and duplicate/unknown query parameters, disables response caching, and fails closed if a read operation returns known secret-bearing fields or binary key material. It returns generic internal errors rather than forwarding provider exceptions.
 
@@ -103,7 +103,7 @@ Requested Muse tool classifications for this API:
 - GET /v1/transaction-intents/{intentId}: Read.
 - POST /v1/transaction-intents: Write (it creates a pending intent and reserves daily spend; it does not sign or broadcast).
 - POST /v1/transaction-intents/{intentId}/execute: Sensitive Write (it can sign and broadcast value).
-The intent-creation operation must be disclosed as a write because it changes durable wallet-system state. Do not classify the transaction finalizer as an ordinary Write or allow Always allow. Muse reviews and assigns the final classifications; the prose annotation here is a request for review, not an approval claim.
+The intent-creation operation must be disclosed as a Write because it changes durable wallet-system state. Do not classify the transaction finalizer as an ordinary Write or allow Always allow. Muse reviews and assigns the final classifications; the prose annotation here is a request for review, not an approval claim. Use the focused openapi/muse-connector.yaml file when submitting the connector so Muse only receives these three operations.
 4. Only after the finalizer endpoint is invoked does the service compare the entire approvedSummary to the stored summary and its commitment hash, verify the intent is still awaiting approval and unexpired, recheck the payload hash, revalidate the current wallet policy, claim the one-time spend reservation, sign and broadcast the immutable prepared payload. Changed recipient, amount, network, token, gas limit or fee summary is rejected. A new transaction requires a new intent and a new Sentinel approval.
 5. Deny must stop the finalizer tool invocation. No API execution occurs and no transaction is broadcast. The intent expires after its configured TTL; the reserved daily spend is bounded by the reservation expiry. When Muse polls the intent after expiry, the backend marks it expired and releases its reservation. An execution_unknown response must be reconciled on-chain before any retry.
 
@@ -215,7 +215,7 @@ Any execution error without an explicit `broadcastAttempted: false` marker is tr
 
 ## Muse connector setup
 
-The OpenAPI document is the connector contract. Deploy the agent handler behind HTTPS with a unique high-entropy bearer token and configure that credential in Muse's Secure Credentials Store; never paste it into chat. Ask Muse to create a custom API connector using the deployed OpenAPI URL or provide the OpenAPI document through the platform's submission flow. Verify that the finalizer operation is shown to Muse as Sensitive Write and asks for permission every time before using a funded wallet. Test first with Ethereum Sepolia and a restrictive recipient allowlist. The repository has no hosted endpoint by default: a serverless deployment and persistent wallet/policy storage still need to be provisioned and configured.
+Use openapi/muse-connector.yaml as the connector contract; it exposes only intent preparation, intent status, and the final Sensitive Write operation. The broader openapi/agent-api.yaml file remains the complete backend API contract. Deploy the agent handler behind HTTPS with a unique high-entropy bearer token and configure that credential in Muse's Secure Credentials Store; never paste it into chat. Ask Muse to create a custom API connector using the deployed OpenAPI URL or provide the OpenAPI document through the platform's submission flow. Verify that the finalizer operation is shown to Muse as Sensitive Write and asks for permission every time before using a funded wallet. Test first with Ethereum Sepolia and a restrictive recipient allowlist. The repository has no hosted endpoint by default: a serverless deployment and persistent wallet/policy storage still need to be provisioned and configured.
 
 ## Current limitations and next milestone
 
