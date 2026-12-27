@@ -25,15 +25,31 @@ function parseDecimal18(value) {
 
 function readAuditLog(limit = Number.POSITIVE_INFINITY) {
   const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
+  let fd;
   try {
-    const stat = fs.lstatSync(filePath);
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Audit log must be a regular file');
-    const lines = fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean);
+    const noFollow = process.platform === 'win32' ? 0 : (fs.constants.O_NOFOLLOW || 0);
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new Error('Audit log must be a regular file');
+    if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
+      throw new Error('Audit log permissions must be owner-only (0600)');
+    }
+    const lines = fs.readFileSync(fd, 'utf8').split('\n').filter(Boolean);
     const selected = Number.isFinite(limit) ? lines.slice(-Math.max(0, Math.floor(limit))) : lines;
-    return selected.map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+    return selected.map((line, index) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        throw new Error('Audit log contains a malformed entry at selected line ' + (index + 1) + '; refusing spending-policy calculation');
+      }
+    });
   } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_) {}
+    }
   }
 }
 
