@@ -55,6 +55,7 @@ test('EVM intent callbacks fetch credentials separately for prepare and approved
     releasePreparedTransfer: async () => ({ released: true })
   };
   const callbacks = createEvmIntentCallbacks({
+    allowedWallets: ['main'],
     getPassword: async ({ walletName, purpose }) => { calls.push(['credential', walletName, purpose]); return 'host-secure-password'; },
     evmModule: fakeEvm
   });
