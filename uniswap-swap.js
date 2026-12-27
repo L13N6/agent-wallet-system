@@ -63,6 +63,27 @@ function assertTrustedRouter(network, address) {
   return true;
 }
 
+async function revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset, chosenRouter }) {
+  const remaining = await inputToken.allowance(wallet.address, chosenRouter);
+  if (remaining === 0n) return { revoked: false, alreadyZero: true };
+  const gasEstimate = await inputToken.approve.estimateGas(chosenRouter, 0n);
+  const gasLimit = gasEstimate * 120n / 100n;
+  const estimatedFee = gasLimit * await getFeePerGas(provider);
+  if (await provider.getBalance(wallet.address) < estimatedFee) {
+    throw new Error('Insufficient native balance to revoke the remaining Uniswap router allowance');
+  }
+  const revokeTx = await inputToken.approve(chosenRouter, 0n, { gasLimit });
+  const receipt = await revokeTx.wait();
+  if (!receipt || receipt.status !== 1) throw new Error('Uniswap router allowance revocation transaction failed');
+  const finalAllowance = await inputToken.allowance(wallet.address, chosenRouter);
+  if (finalAllowance !== 0n) throw new Error('Uniswap router allowance remained non-zero after revocation');
+  recordAudit({
+    type: 'token.approval-revoked', walletName, network, asset,
+    amount: '0', to: chosenRouter, txHash: revokeTx.hash, status: 'success'
+  });
+  return { revoked: true, txHash: revokeTx.hash };
+}
+
 async function getFeePerGas(provider) {
   const feeData = await provider.getFeeData();
   const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
@@ -156,6 +177,7 @@ async function swap(options = {}) {
 
   let approvalCreated = false;
   let swapBroadcastAttempted = false;
+  let swapReceipt = null;
   try {
   if (needsApproval) {
     if (allowance > 0n) {
@@ -216,43 +238,52 @@ async function swap(options = {}) {
   });
   swapBroadcastAttempted = true;
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
-  const receipt = await tx.wait();
-  if (!receipt || receipt.status !== 1) throw new Error('Swap transaction failed on-chain');
-  recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, status: 'success' });
-  console.log('Swap confirmed: ' + tx.hash + ' (block ' + receipt.blockNumber + ')');
-  return {
+  swapReceipt = await tx.wait();
+  if (!swapReceipt || swapReceipt.status !== 1) throw new Error('Swap transaction failed on-chain');
+
+  const result = {
     hash: tx.hash,
-    blockNumber: receipt.blockNumber,
+    blockNumber: swapReceipt.blockNumber,
     chainId: chainId.toString(),
     amountIn: amountText,
     expectedAmountOut: ethers.formatUnits(quotedOut, Number(outputDecimals)),
     minimumAmountOut: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
     slippageBps
   };
-  } catch (error) {
-    if (approvalCreated && !swapBroadcastAttempted) {
+  if (approvalCreated) {
+    try {
+      await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
+      result.approvalCleanup = 'revoked-or-already-zero';
+    } catch (cleanupError) {
+      result.approvalCleanup = 'failed';
+      result.approvalCleanupWarning = cleanupError.message;
       try {
-        const remainingAllowance = await inputToken.allowance(wallet.address, chosenRouter);
-        if (remainingAllowance > 0n) {
-          const revokeGas = await inputToken.approve.estimateGas(chosenRouter, 0n);
-          const revokeGasLimit = revokeGas * 120n / 100n;
-          const revokeFee = revokeGasLimit * await getFeePerGas(provider);
-          if (await provider.getBalance(wallet.address) < revokeFee) {
-            throw new Error('insufficient native balance to pay revocation gas');
-          }
-          const revokeTx = await inputToken.approve(chosenRouter, 0n, { gasLimit: revokeGasLimit });
-          const revokeReceipt = await revokeTx.wait();
-          if (!revokeReceipt || revokeReceipt.status !== 1) throw new Error('zero-allowance transaction failed');
-          const finalAllowance = await inputToken.allowance(wallet.address, chosenRouter);
-          if (finalAllowance !== 0n) throw new Error('router allowance remained non-zero after revocation');
-          recordAudit({ type: 'token.approval-revoked', walletName, network, asset: inputSymbol, amount: '0', to: chosenRouter, txHash: revokeTx.hash, status: 'success' });
-        }
+        recordAudit({ type: 'token.approval-cleanup-failed', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, status: 'warning' });
+      } catch (_) {}
+    }
+  }
+  try {
+    recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, status: 'success' });
+  } catch (auditError) {
+    result.auditWarning = 'Swap confirmed, but audit log write failed: ' + auditError.message;
+  }
+  console.log('Swap confirmed: ' + tx.hash + ' (block ' + swapReceipt.blockNumber + ')');
+  return result;
+  } catch (error) {
+    if (approvalCreated && (!swapBroadcastAttempted || (swapReceipt && swapReceipt.status !== 1))) {
+      try {
+        await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
       } catch (cleanupError) {
         throw new Error(
           error.message + '; SAFETY WARNING: the newly created exact router allowance may remain active because automatic revocation failed: ' + cleanupError.message,
           { cause: error }
         );
       }
+    } else if (approvalCreated && swapBroadcastAttempted && !swapReceipt) {
+      throw new Error(
+        error.message + '; SAFETY WARNING: swap broadcast status is unknown; the newly created exact router allowance was not revoked to avoid racing a possibly pending swap.',
+        { cause: error }
+      );
     }
     throw error;
   }
@@ -270,4 +301,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter };
+module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter, revokeRouterAllowance };
