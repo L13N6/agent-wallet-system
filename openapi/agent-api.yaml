@@ -17,6 +17,7 @@ paths:
     get:
       operationId: getCapabilities
       summary: List available read-only operations
+      responses:
         '200':
           description: Capability manifest
           content:
@@ -462,7 +463,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: opaque execution capability token
-      description: Dedicated high-entropy token accepted only by the transaction execution route; never reuse the agent token.
+      description: Dedicated high-entropy token scoped only to the transaction execution route.
     OwnerAuth:
       type: http
       scheme: bearer
@@ -494,155 +495,17 @@ components:
           const: evm.transferNative
         walletName:
           type: string
-          pattern: '^[a-zA-Z0-9._-]{1,64}      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
           minLength: 1
           maxLength: 64
         to:
           type: string
-          pattern: '^0x[a-fA-F0-9]{40}      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
     TokenTransferIntentRequest:
       type: object
       additionalProperties: false
@@ -653,168 +516,20 @@ components:
           const: evm.transferToken
         walletName:
           type: string
-          pattern: '^[a-zA-Z0-9._-]{1,64}      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
           minLength: 1
           maxLength: 64
         tokenAddress:
           type: string
-          pattern: '^0x[a-fA-F0-9]{40}      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^0x[a-fA-F0-9]{40}$'
         to:
           type: string
-          pattern: '^0x[a-fA-F0-9]{40}      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
+          pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
+          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
     TransactionErrorResponse:
       type: object
       required: [data]
@@ -825,32 +540,6 @@ components:
           properties:
             error:
               type: string
-  responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-
     DataResponse:
       type: object
       required: [data]
@@ -863,29 +552,7 @@ components:
       properties:
         error:
           type: string
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
   responses:
-    Unauthorized:
-      description: Missing or invalid bearer token
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    BadRequest:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
     TransactionUnauthorized:
       description: Missing or invalid transaction API bearer token.
       content:
@@ -898,3 +565,15 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/TransactionErrorResponse'
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
