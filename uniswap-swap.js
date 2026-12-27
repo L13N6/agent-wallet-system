@@ -1,6 +1,6 @@
 // uniswap-swap.js
 const { ethers } = require('ethers');
-const { loadWallet } = require('./wallet-store');
+const { loadWallet, ask } = require('./wallet-store');
 require('dotenv').config();
 
 // ABI Minimal for Uniswap V2 Router
@@ -66,11 +66,15 @@ async function swap(options = {}) {
   const balance = await tokenContract.balanceOf(wallet.address);
   if (balance < amountIn) throw new Error(`Insufficient balance. Have: ${ethers.formatUnits(balance, decimals)}`);
 
+  if (await ask(`Swap ${amountInUsdc} token ${tokenInAddr} lewat router ${routerAddress}. Ketik "ya": `) !== 'ya') {
+    throw new Error('Dibatalkan');
+  }
+
   console.log('📋 Checking Allowance...');
   const allowance = await tokenContract.allowance(wallet.address, routerAddress);
   if (allowance < amountIn) {
     console.log('🔓 Approving Token...');
-    const tx = await tokenContract.approve(routerAddress, ethers.MaxUint256);
+    const tx = await tokenContract.approve(routerAddress, amountIn);
     await tx.wait();
     console.log('✅ Approved');
   }
@@ -100,12 +104,11 @@ async function swap(options = {}) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  // Simple CLI support: node uniswap-swap.js [amount] [walletName] [password]
-  swap({
-    amountIn: args[0],
-    walletName: args[1],
-    password: args[2]
-  }).catch(console.error);
+  // CLI: node uniswap-swap.js [amount] [walletName]  (password diketik, bukan argumen)
+  (async () => {
+    const password = args[1] ? await ask('Password store: ', true) : undefined;
+    await swap({ amountIn: args[0], walletName: args[1], password });
+  })().catch((e) => { console.error(e.shortMessage || e.message); process.exitCode = 1; });
 }
 
 module.exports = { swap };
