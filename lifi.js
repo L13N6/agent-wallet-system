@@ -119,6 +119,10 @@ async function executeQuote(options) {
   if (!fresh.transactionRequest || !fresh.estimate || !fresh.action) throw new Error('Fresh LI.FI quote is not executable');
   if (Number(fresh.action.fromChainId) !== Number(fromConfig.chainId) || Number(fresh.action.toChainId) !== Number(toConfig.chainId)) throw new Error('Fresh LI.FI quote chain IDs mismatch');
   if (fresh.action.fromAddress?.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('Fresh quote sender mismatch');
+  if (!fresh.action.toAddress || fresh.action.toAddress.toLowerCase() !== String(original.request.toAddress).toLowerCase()) throw new Error('Fresh quote recipient does not match the requested destination');
+  if (String(fresh.action.fromToken?.address || '').toLowerCase() !== String(original.request.fromToken).toLowerCase()) throw new Error('Fresh quote input token does not match the requested token');
+  if (String(fresh.action.toToken?.address || '').toLowerCase() !== String(original.request.toToken).toLowerCase()) throw new Error('Fresh quote output token does not match the requested token');
+  if (BigInt(fresh.action.fromAmount) !== BigInt(original.request.fromAmount)) throw new Error('Fresh quote input amount does not match the requested amount');
   const request = fresh.transactionRequest;
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
@@ -136,7 +140,7 @@ async function executeQuote(options) {
   if (await provider.getBalance(wallet.address) < tx.value + estimatedFee) throw new Error('Insufficient native balance for route value and gas');
   const details = {
     provider: 'LI.FI', network: fromConfig.network, destinationNetwork: toConfig.network,
-    from: wallet.address, to: request.to,
+    from: wallet.address, to: request.to, recipient: fresh.action.toAddress,
     inputToken: fresh.action.fromToken?.symbol || fresh.action.fromToken?.address,
     outputToken: fresh.action.toToken?.symbol || fresh.action.toToken?.address,
     inputAmount: original.inputAmount, expectedOutput: fresh.estimate.toAmount,

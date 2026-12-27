@@ -56,38 +56,9 @@ async function importSuiSecretKey(walletName, secretInput, password, network = '
   return { walletName, chain: 'sui', network, address: keypair.toSuiAddress() };
 }
 
-async function importBitcoinMnemonic(walletName, mnemonicInput, password, network = 'mainnet') {
-  const bitcoin = require('./bitcoin');
-  const config = bitcoin.getNetworkConfig(network);
-  const mnemonic = String(mnemonicInput || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!mnemonic) throw new Error('A Bitcoin BIP39 mnemonic is required');
-  const [{ HDKey }, bip39Module, englishModule, btcModule] = await Promise.all([
-    import('@scure/bip32'), import('@scure/bip39'), import('@scure/bip39/wordlists/english'), import('@scure/btc-signer')
-  ]);
-  const bip39 = bip39Module.default || bip39Module;
-  const wordlist = englishModule.wordlist;
-  const btc = btcModule.default || btcModule;
-  if (!bip39.validateMnemonic(mnemonic, wordlist)) throw new Error('Invalid Bitcoin BIP39 English recovery phrase');
-  const seed = bip39.mnemonicToSeedSync(mnemonic);
-  let privateKey;
-  try {
-    const root = HDKey.fromMasterSeed(seed);
-    const child = root.derive(config.derivationPath);
-    privateKey = child.privateKey;
-    if (!privateKey) throw new Error('Could not derive Bitcoin private key from mnemonic');
-    const keyHex = Buffer.from(privateKey).toString('hex');
-    const address = btc.p2wpkh(btc.utils.pubECDSA(privateKey), config.network).address;
-    saveWallet(walletName, 'bitcoin', keyHex, mnemonic, password, { network: config.network, derivationPath: config.derivationPath });
-    return { walletName, chain: 'bitcoin', network: config.network, address, addressType: 'native-segwit-p2wpkh' };
-  } finally {
-    if (privateKey) privateKey.fill(0);
-    seed.fill(0);
-  }
-}
-
 function remove(walletName, password) {
   deleteWallet(walletName, password);
   return { walletName, status: 'deleted' };
 }
 
-module.exports = { list, getAddress, importEvmPrivateKey, importSolanaSecretKey, importSuiSecretKey, importBitcoinMnemonic, remove };
+module.exports = { list, getAddress, importEvmPrivateKey, importSolanaSecretKey, importSuiSecretKey, remove };

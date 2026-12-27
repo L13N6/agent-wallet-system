@@ -19,7 +19,7 @@ function usage() {
     '',
     'Sui: node wallet-cli.js sui create|balance|objects|send ...',
     'Bitcoin: node wallet-cli.js bitcoin create|balance|utxos|history|send ...',
-    'Wallets: node wallet-cli.js wallets create|list|address|remove|import-evm|import-solana|import-sui|import-bitcoin ...',
+    'Wallets: node wallet-cli.js wallets create|list|address|remove ...',
     'Portfolio: node wallet-cli.js portfolio wallet <wallet> [network]',
     'LI.FI: node wallet-cli.js lifi status <txHash> <fromNetwork> [toNetwork]',
     'Security: node wallet-cli.js security token <network> <tokenAddress> | revoke <wallet> <network> <token> <spender>',
@@ -121,21 +121,6 @@ async function main() {
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
       console.log(JSON.stringify(await manager.getAddress(walletName, password, { network }), null, 2));
-      return;
-    }
-    if (action === 'import-evm' || action === 'import-solana' || action === 'import-sui' || action === 'import-bitcoin') {
-      const [walletName, network = 'mainnet'] = args;
-      if (!walletName) return usage();
-      const password = await ask('Wallet-store password: ', true);
-      const secretPrompt = action === 'import-bitcoin' ? 'Bitcoin BIP39 recovery phrase: ' : action === 'import-sui' ? 'Sui private key (suiprivkey): ' : action === 'import-solana' ? 'Solana secret key (base58 or JSON byte array): ' : 'EVM private key: ';
-      const secret = await ask(secretPrompt, true);
-      if (await ask('Type IMPORT WALLET to encrypt and save this wallet: ') !== 'IMPORT WALLET') throw new Error('Wallet import cancelled');
-      let result;
-      if (action === 'import-evm') result = manager.importEvmPrivateKey(walletName, secret, password);
-      else if (action === 'import-solana') result = manager.importSolanaSecretKey(walletName, secret, password);
-      else if (action === 'import-sui') result = await manager.importSuiSecretKey(walletName, secret, password, network);
-      else result = await manager.importBitcoinMnemonic(walletName, secret, password, network);
-      console.log(JSON.stringify(result, null, 2));
       return;
     }
     if (action === 'remove') {
