@@ -225,8 +225,13 @@ function normalizeRecipient(network, address) {
   const value = String(address || '');
   const chain = String(network || '').toLowerCase();
   // Base58 addresses are case-sensitive. Do not case-fold Solana or Bitcoin recipients.
-  if (chain === 'solana' || chain.startsWith('solana-') ||
-      chain === 'bitcoin' || chain.startsWith('bitcoin-')) return value;
+  if (chain === 'solana' || chain.startsWith('solana-')) return value;
+  if (chain === 'bitcoin' || chain.startsWith('bitcoin-')) {
+    // Bech32/Bech32m SegWit addresses are case-insensitive (but must not mix case);
+    // legacy Base58Check addresses remain case-sensitive.
+    if (/^(bc1|tb1|bcrt1)/i.test(value)) return value.toLowerCase();
+    return value;
+  }
   return value.toLowerCase();
 }
 
