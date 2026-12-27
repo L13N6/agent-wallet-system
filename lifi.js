@@ -8,6 +8,8 @@ const { assertTransferAllowed, assertRecipientAllowed, recordAudit } = require('
 
 const API_BASE = 'https://li.quest/v1';
 const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000';
+// Uniswap Permit2 contract used by LI.FI's Permit2Proxy flows (not LI.FI Permit2Proxy itself).
+const UNISWAP_PERMIT2_SPENDER = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
 const NATIVE_TOKEN_ALIASES = new Set([
   NATIVE_TOKEN,
   '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
@@ -44,17 +46,17 @@ const ERC20_ABI = [
 // LI.FI Diamond and Permit2Proxy addresses from LI.FI's published deployments/*.json.
 // Unknown networks fail closed until their deployment is reviewed and added here.
 const LIFI_DEPLOYMENTS = Object.freeze({
-  ethereum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  'ethereum-sepolia': { diamond: '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5', permit2: '0xBC2fEd259E6868c85987EDe6bCD2b1C3B9b3C4Bd' },
-  bsc: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  polygon: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  base: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  arbitrum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  optimism: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  avalanche: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  xlayer: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', permit2: '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c' },
-  ink: { diamond: '0x864b314D4C5a0399368609581d3E8933a63b9232', permit2: '0xAF39813d05CB1667c91A830E634bD7C7274199Cf' },
-  robinhood: { diamond: '0xB477751B76CF82d00a686A1232f5fCD772414Af3', permit2: '0x60f93734a7555ab6dAa272afA0C5FedFc4062fba' }
+  ethereum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  'ethereum-sepolia': { diamond: '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5' },
+  bsc: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  polygon: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  base: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  arbitrum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  optimism: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  avalanche: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  xlayer: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
+  ink: { diamond: '0x864b314D4C5a0399368609581d3E8933a63b9232' },
+  robinhood: { diamond: '0xB477751B76CF82d00a686A1232f5fCD772414Af3' }
 });
 
 function getLifiDeployment(network) {
@@ -75,7 +77,7 @@ function assertTrustedApprovalSpender(network, spender) {
   const deployment = getLifiDeployment(network);
   if (!ethers.isAddress(spender)) throw new Error('LI.FI returned an invalid token approval spender');
   const candidate = ethers.getAddress(spender).toLowerCase();
-  const trusted = [deployment.diamond, deployment.permit2].map((address) => ethers.getAddress(address).toLowerCase());
+  const trusted = [deployment.diamond, UNISWAP_PERMIT2_SPENDER].map((address) => ethers.getAddress(address).toLowerCase());
   if (!trusted.includes(candidate)) {
     throw new Error('LI.FI approval spender is not a trusted spender deployment for ' + network);
   }
@@ -388,7 +390,7 @@ async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
 }
 
 module.exports = {
-  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext,
+  NATIVE_TOKEN, UNISWAP_PERMIT2_SPENDER, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext,
   validateNativeValue, assertTrustedLifiTarget,
   assertTrustedApprovalSpender, getQuote, executeQuote, getStatus
 };
