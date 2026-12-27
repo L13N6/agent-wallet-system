@@ -190,8 +190,11 @@ The package exposes a plain JavaScript API and does not depend on an agent SDK. 
 const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
+  // Optional: obtain import material out-of-band from a host-controlled vault or secret UI.
+  // Never collect private keys, seed phrases or mnemonics in the LLM conversation.
+  getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
+
   // Implement this with the agent host's secure local secret manager.
-  // Never return the password to the language model or conversation history.
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
 
   // Display the exact action prompt to the user and return true only on approval.
@@ -202,7 +205,7 @@ const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
 // await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
 ~~~
 
-The adapter is framework-neutral. Connect the callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
 
 ## LI.FI Swap and Bridge Routing
 

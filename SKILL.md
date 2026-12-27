@@ -88,11 +88,12 @@ const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
-  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+  getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
+  confirm: async ({ phrase, prompt, details }) => userApproval.request({ phrase, prompt, details })
 });
 ~~~
 
-The password provider must use a secure local credential mechanism. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
+The password provider must use a secure local credential mechanism. The optional import-secret provider must retrieve private keys, seed phrases or mnemonics out-of-band, not from LLM-generated arguments or conversation messages. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
 
 ## Wallet, Portfolio, Routing and Security APIs
 
