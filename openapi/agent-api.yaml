@@ -17,30 +17,6 @@ paths:
     get:
       operationId: getCapabilities
       summary: List available read-only operations
-      schemas:
-    TransactionErrorResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: object
-          required: [error]
-          properties:
-            error:
-              type: string
-  responses:
-    TransactionUnauthorized:
-      description: Missing or invalid transaction API bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
-    TransactionBadRequest:
-      description: Invalid transaction API request.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
         '200':
           description: Capability manifest
           content:
@@ -520,6 +496,16 @@ components:
       properties:
         error:
           type: string
+    TransactionErrorResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [error]
+          properties:
+            error:
+              type: string
   responses:
     Unauthorized:
       description: Missing or invalid bearer token
@@ -533,3 +519,15 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    TransactionUnauthorized:
+      description: Missing or invalid transaction API bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TransactionErrorResponse'
+    TransactionBadRequest:
+      description: Invalid transaction API request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TransactionErrorResponse'
