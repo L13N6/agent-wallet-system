@@ -67,6 +67,32 @@ test('wallet metadata is persisted and wallet deletion is explicit', () => {
   assert.throws(() => store.loadWallet('meta-wallet', password), /not found/);
 });
 
+test('custom wallet path refuses shared parent directories without changing their mode', () => {
+  if (process.platform === 'win32') return;
+  const { execFileSync } = require('node:child_process');
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-shared-parent-'));
+  fs.chmodSync(shared, 0o755);
+  const script = `
+    const store = require(process.cwd() + '/wallet-store');
+    try {
+      store.saveWallet('refuse-shared-dir', 'evm', '0x' + 'f'.repeat(64), null, 'this-is-a-test-password');
+      process.stdout.write('unexpected-success');
+    } catch (error) {
+      process.stdout.write(error.message);
+    }
+  `;
+  try {
+    const output = execFileSync(process.execPath, ['-e', script], {
+      env: { ...process.env, AGENT_WALLET_STORE: path.join(shared, 'wallets.enc') },
+      encoding: 'utf8'
+    });
+    assert.match(output, /owner-only permissions/);
+    assert.equal(fs.statSync(shared).mode & 0o777, 0o755);
+  } finally {
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});
+
 test('store file is private on POSIX', () => {
   if (process.platform !== 'win32') {
     const mode = fs.statSync(store.STORE_PATH).mode & 0o777;
