@@ -156,7 +156,7 @@ The ERC-20 address shown above is a placeholder; replace it with the exact token
 
 The EVM cloud executor is exported through createEvmIntentCallbacks(). It retrieves the encrypted wallet-store password from a trusted backend provider separately for preparation and execution; it never accepts a password or key from an agent request.
 
-The following example shows the intended composition. It is a wiring example, not a complete AWS deployment; the owner identity provider, EIP-191 signature UI, secret provider, IAM role and API Gateway authorizers must be supplied by the deployment.
+The following example shows the Muse-only composition. It is wiring code, not a complete AWS deployment; the remote secret provider, IAM role, durable DynamoDB table, persistent wallet storage and API Gateway configuration must be supplied by the deployment.
 
 ```javascript
 const {
@@ -190,7 +190,7 @@ const evmCallbacks = createEvmIntentCallbacks({
 
 const service = createTransactionIntentService({
   store,
-  ownerId: process.env.OWNER_EVM_ADDRESS,
+  ownerId: 'muse-agent-wallet',
   prepare: evmCallbacks.prepare,
   execute: evmCallbacks.execute,
   revalidatePolicy: evmCallbacks.revalidatePolicy,
@@ -209,9 +209,9 @@ exports.agent = createAgentTransactionHandler({
 // Do not expose createOwnerApprovalHandler() on the Muse-only API.
 ```
 
-Install/inject AWS SDK v3 DynamoDB document-client command constructors in the deployment package. The package does not bundle AWS infrastructure or the AWS SDK. The agent and owner routes should be separate API Gateway integrations (or separate functions) with independent authentication: the agent uses its high-entropy bearer token, while the owner endpoint uses an owner session/JWT/WebAuthn authorizer. Do not pass an owner session token to the agent model.
+Install/inject AWS SDK v3 DynamoDB document-client command constructors in the deployment package. The package does not bundle AWS infrastructure or the AWS SDK. For this Muse-only deployment, expose only the agent transaction handler. Do not deploy the EIP-191 owner approval handler or an owner-signature UI. Muse's Sensitive Write invocation authorizes the transaction action; the remote Agent Wallet System backend signs it with the allowlisted agent wallet.
 
-For EVM signature approval, the owner review page obtains the matching `approval.messages.approve` or `approval.messages.decline` object from GET /v1/owner/transaction-intents/{intentId}. The owner wallet signs `transactionIntents.canonicalize(message)` with EIP-191 `personal_sign` / `signMessage`; send the resulting signature as approvalProof. The built-in createEvmApprovalVerifier() recovers the signer and compares it with the trusted address returned by resolveOwnerAddress(). The owner portal must show the full network, chain ID, sender, recipient, asset/token, amount, maximum estimated fee and decision before asking the wallet to sign. The owner-authentication callback and the signature resolver must both map to the same owner identity.
+For non-Muse deployments that deliberately choose direct EIP-191 owner-wallet approval, a separate owner review page obtains the matching `approval.messages.approve` or `approval.messages.decline` object from GET /v1/owner/transaction-intents/{intentId}. The owner wallet signs `transactionIntents.canonicalize(message)` with EIP-191 `personal_sign` / `signMessage`; send the resulting signature as approvalProof. The built-in createEvmApprovalVerifier() recovers the signer and compares it with the trusted address returned by resolveOwnerAddress(). The owner portal must show the full network, chain ID, sender, recipient, asset/token, amount, maximum estimated fee and decision before asking the wallet to sign. The owner-authentication callback and the signature resolver must both map to the same owner identity.
 
 EVM cloud transaction preparation supports only native-asset and ERC-20 transfers. ERC-20 policy entries use the lower-case token contract address as the asset key, and token decimals above 18 are rejected by this cloud path. The service returns `submitted` and a transaction hash after broadcast acceptance; confirmation/receipt polling is not yet integrated into this handler. Solana, Sui, Bitcoin, Uniswap swaps and LI.FI bridges are not enabled through the cloud transaction path yet.
 
