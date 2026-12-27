@@ -1,0 +1,143 @@
+'use strict';
+
+const crypto = require('crypto');
+const { IntentError } = require('./transaction-intents');
+
+function getHeader(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase());
+  return entry && typeof entry[1] === 'string' ? entry[1] : '';
+}
+
+function methodOf(event) {
+  return String(event?.requestContext?.http?.method || event?.httpMethod || '').toUpperCase();
+}
+
+function pathOf(event) {
+  return String(event?.rawPath || event?.path || '/').split('?')[0];
+}
+
+function parseBody(event) {
+  if (typeof event?.body !== 'string' || event.body.length === 0 || event.body.length > 16_384) {
+    throw new IntentError(400, 'A JSON request body is required and must be at most 16 KiB');
+  }
+  let value;
+  try {
+    value = JSON.parse(event.body);
+  } catch (_) {
+    throw new IntentError(400, 'Invalid JSON request body');
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new IntentError(400, 'JSON request body must be an object');
+  }
+  return value;
+}
+
+function json(statusCode, payload, extra = {}) {
+  return {
+    statusCode,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store, max-age=0',
+      pragma: 'no-cache',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      ...extra
+    },
+    body: JSON.stringify({ data: payload }, (_key, value) => typeof value === 'bigint' ? value.toString() : value)
+  };
+}
+
+function errorJson(error) {
+  const status = error instanceof IntentError ? error.statusCode : 500;
+  const message = status >= 500 ? 'Internal server error' : error.message;
+  return json(status, { error: message });
+}
+
+function createAgentTransactionHandler({ service, bearerToken, agentIdentity }) {
+  if (!service || typeof service.createIntent !== 'function' || typeof service.getForAgent !== 'function') {
+    throw new TypeError('A transaction intent service is required');
+  }
+  if (typeof bearerToken !== 'string' || Buffer.byteLength(bearerToken, 'utf8') < 32) {
+    throw new TypeError('bearerToken must contain at least 32 UTF-8 bytes');
+  }
+  if (typeof agentIdentity !== 'string' || agentIdentity.length < 1 || agentIdentity.length > 128) {
+    throw new TypeError('agentIdentity must be configured by the trusted backend');
+  }
+  const expected = crypto.createHash('sha256').update(bearerToken).digest();
+
+  return async function agentTransactionHandler(event = {}) {
+    const match = /^Bearer\s+([^\s]+)$/i.exec(getHeader(event.headers, 'authorization'));
+    const supplied = crypto.createHash('sha256').update(match ? match[1] : '').digest();
+    if (!crypto.timingSafeEqual(expected, supplied)) return json(401, { error: 'Unauthorized' }, { 'www-authenticate': 'Bearer' });
+
+    const method = methodOf(event);
+    const path = pathOf(event);
+    try {
+      if (method === 'POST' && path === '/v1/transaction-intents') {
+        const request = parseBody(event);
+        const idempotencyKey = getHeader(event.headers, 'idempotency-key');
+        const intent = await service.createIntent({ agentId: agentIdentity, request, idempotencyKey });
+        return json(201, intent);
+      }
+      const get = /^\/v1\/transaction-intents\/([0-9a-f-]{36})$/.exec(path);
+      if (method === 'GET' && get) {
+        if (event.body) throw new IntentError(400, 'GET request bodies are not accepted');
+        const intent = await service.getForAgent(agentIdentity, get[1]);
+        return json(200, intent);
+      }
+      return json(404, { error: 'Resource not found' });
+    } catch (error) {
+      return errorJson(error);
+    }
+  };
+}
+
+function createOwnerApprovalHandler({ service, authenticateOwner }) {
+  if (!service || typeof service.decide !== 'function' || typeof service.getForOwner !== 'function') {
+    throw new TypeError('A transaction intent service is required');
+  }
+  if (typeof authenticateOwner !== 'function') {
+    throw new TypeError('authenticateOwner callback is required; agent bearer tokens are not owner authentication');
+  }
+
+  return async function ownerApprovalHandler(event = {}) {
+    let identity;
+    try {
+      identity = await authenticateOwner(event);
+    } catch (_) {
+      return json(401, { error: 'Owner authentication required' });
+    }
+    if (!identity || typeof identity.ownerId !== 'string' || !identity.ownerId) {
+      return json(401, { error: 'Owner authentication required' });
+    }
+
+    const path = pathOf(event);
+    const get = /^\/v1\/owner\/transaction-intents\/([0-9a-f-]{36})$/.exec(path);
+    const decision = /^\/v1\/owner\/transaction-intents\/([0-9a-f-]{36})\/(approve|decline)$/.exec(path);
+    try {
+      if (methodOf(event) === 'GET' && get) {
+        if (event.body) throw new IntentError(400, 'GET request bodies are not accepted');
+        return json(200, await service.getForOwner(identity.ownerId, get[1]));
+      }
+      if (methodOf(event) === 'POST' && decision) {
+        const body = parseBody(event);
+        if (Object.keys(body).length !== 1 || typeof body.approvalProof !== 'string') {
+          throw new IntentError(400, 'Only an approvalProof field is accepted');
+        }
+        const result = await service.decide({
+          ownerIdentity: identity.ownerId,
+          intentId: decision[1],
+          decision: decision[2],
+          approvalProof: body.approvalProof
+        });
+        return json(200, result);
+      }
+      return json(404, { error: 'Resource not found' });
+    } catch (error) {
+      return errorJson(error);
+    }
+  };
+}
+
+module.exports = { createAgentTransactionHandler, createOwnerApprovalHandler };

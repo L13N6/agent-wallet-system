@@ -80,6 +80,10 @@ EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, opti
 
 Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoin addresses are native SegWit P2WPKH (BIP84).
 
+## Cloud agent transaction intent and owner approval
+
+The optional transaction protocol is exported as transactionIntents. It requires a persistent store, chain-specific prepare/execute callbacks, policy revalidation, reservation cleanup, and a cryptographic approval verifier. Use createAgentTransactionHandler() with a separate agent bearer token for intent creation/status. Use createOwnerApprovalHandler() behind an independent owner-authenticated route. Never route owner approval through the cloud-agent bearer token. The DynamoDB adapter requires an AWS SDK v3 client and command constructors to be injected by the deployment; the in-memory adapter is test-only. Do not enable a chain executor until it revalidates policy, checks the prepared payload hash, and safely reconciles ambiguous broadcast outcomes.
+
 ## Cloud agent REST integration (read-only)
 
 A serverless-compatible HTTP handler is exported as createAgentApiHandler(). It is intended for cloud agents that call an authenticated REST connector rather than loading local Node.js modules. The handler uses a previously configured createAgentAdapter() instance and exposes read-only routes only:

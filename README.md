@@ -91,6 +91,14 @@ The repository includes a serverless-compatible HTTP handler for cloud agents. I
 
 The OpenAPI contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml), and the runtime/storage boundary is documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). The current encrypted wallet store is file-backed, so a cloud deployment must mount persistent storage; ephemeral serverless filesystem paths are not a supported wallet database.
 
+## Transaction intents and owner approval
+
+A separate transaction-intent protocol is available for cloud deployments. The agent credential can create an intent and read its status, but cannot approve it. A separate owner-authenticated handler accepts approval or decline decisions with a cryptographic proof verified by a trusted backend callback. Approval is bound to the exact prepared-payload hash, a one-time nonce, the owner identity, decision, and expiry. The wallet policy must be revalidated after approval and immediately before the injected executor is called.
+
+The protocol requires an atomic persistent store. A DynamoDB store adapter is included and uses conditional writes/transactions for idempotency and one-time status transitions. The in-memory store is only for tests. Chain-specific preparation/execution callbacks must be supplied by the trusted runtime; this stage does not claim that cloud transaction signing or broadcasting is enabled by the default REST API.
+
+See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
+
 ## Requirements
 
 - Node.js 22 or newer.

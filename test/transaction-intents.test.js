@@ -1,0 +1,214 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  createMemoryIntentStore,
+  createTransactionIntentService,
+  digest
+} = require('../transaction-intents');
+const {
+  createAgentTransactionHandler,
+  createOwnerApprovalHandler
+} = require('../transaction-api');
+
+const OWNER = 'wallet-owner-1';
+const AGENT = 'cloud-agent-muse';
+const TOKEN = 'a-very-long-test-agent-token-with-more-than-32-bytes';
+const ID = '11111111-1111-4111-8111-111111111111';
+const REQUEST = { operation: 'evm.transferNative', walletName: 'main', network: 'ethereum-sepolia', to: '0x0000000000000000000000000000000000000002', amount: '0.01' };
+
+function fixture(overrides = {}) {
+  const events = [];
+  const store = createMemoryIntentStore();
+  const callbacks = {
+    prepare: async ({ request }) => ({
+      summary: { operation: request.operation, network: request.network, to: request.to, amount: request.amount, asset: 'ETH', estimatedFee: '0.00002' },
+      executionPayload: { walletName: request.walletName, network: request.network, to: request.to, wei: '10000000000000000', gasLimit: '21000' },
+      policyHash: 'policy-v1-hash'
+    }),
+    execute: async ({ executionPayload }) => {
+      events.push(['execute', executionPayload]);
+      return { status: 'submitted', txHash: '0xfeedbeef', network: executionPayload.network };
+    },
+    verifyApproval: async ({ ownerIdentity, approvalMessage, approvalProof }) =>
+      ownerIdentity === OWNER && approvalProof === 'valid-proof-' + approvalMessage.decision,
+    revalidatePolicy: async () => true,
+    releaseReservations: async (event) => { events.push(['release', event.reason]); },
+    ...overrides
+  };
+  const service = createTransactionIntentService({
+    store, ownerId: OWNER, idGenerator: () => ID,
+    ...callbacks
+  });
+  return { service, store, events };
+}
+
+test('intent service validates all mandatory callbacks and owner binding', () => {
+  assert.throws(() => createTransactionIntentService({ ownerId: OWNER }), /durable intent store/);
+  assert.throws(() => createTransactionIntentService({
+    store: createMemoryIntentStore(), ownerId: OWNER, prepare: async () => ({}),
+    execute: async () => ({}), verifyApproval: async () => true, revalidatePolicy: async () => true
+  }), /releaseReservations/);
+});
+
+test('agent creates an expiring prepared intent without exposing its execution payload', async () => {
+  const { service } = fixture();
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000001' });
+  assert.equal(intent.status, 'awaiting_approval');
+  assert.equal(intent.summary.to, REQUEST.to);
+  assert.equal(intent.payloadHash.length, 64);
+  assert.equal(intent.transaction, null);
+  assert.equal(Object.hasOwn(intent, 'executionPayload'), false);
+});
+
+test('idempotency returns the same intent and rejects a changed request', async () => {
+  const { service } = fixture();
+  const first = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000002' });
+  const second = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000002' });
+  assert.equal(first.intentId, second.intentId);
+  await assert.rejects(() => service.createIntent({
+    agentId: AGENT, request: { ...REQUEST, amount: '0.02' }, idempotencyKey: 'req-000000000000002'
+  }), /different transaction request/);
+});
+
+test('agent cannot read another agent transaction intent', async () => {
+  const { service } = fixture();
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000003' });
+  await assert.rejects(() => service.getForAgent('other-agent', intent.intentId), { statusCode: 404 });
+});
+
+test('owner approval requires a verified proof and executes only once', async () => {
+  const { service, events } = fixture();
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000004' });
+  const ownerView = await service.getForOwner(OWNER, intent.intentId);
+  assert.equal(ownerView.approval.message.payloadHash, intent.payloadHash);
+  const completed = await service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  });
+  assert.equal(completed.status, 'submitted');
+  assert.equal(completed.transaction.txHash, '0xfeedbeef');
+  assert.equal(events.filter(([name]) => name === 'execute').length, 1);
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), /not awaiting approval/);
+});
+
+test('decline releases reservations and never invokes the executor', async () => {
+  const { service, events } = fixture();
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000005' });
+  const result = await service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'decline', approvalProof: 'valid-proof-decline'
+  });
+  assert.equal(result.status, 'declined');
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+  assert.deepEqual(events, [['release', 'owner-declined']]);
+});
+
+test('policy is revalidated after approval and before execution', async () => {
+  const { service, events } = fixture({ revalidatePolicy: async () => false });
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000006' });
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), /policy blocked/);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'policy-revalidation-failed'));
+});
+
+test('approval proof is bound to decision, payload hash, nonce, owner and expiry', async () => {
+  const captured = [];
+  const { service } = fixture({ verifyApproval: async (input) => { captured.push(input); return true; } });
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000007' });
+  await service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'decline', approvalProof: 'any-valid-proof-value'
+  });
+  const message = captured[0].approvalMessage;
+  assert.equal(message.decision, 'decline');
+  assert.equal(message.payloadHash, intent.payloadHash);
+  assert.ok(message.nonce);
+  assert.equal(message.ownerId, OWNER);
+  assert.equal(message.expiresAt, intent.expiresAt);
+});
+
+test('tampered stored payload is stopped before signature verification or execution', async () => {
+  const { service, store, events } = fixture();
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000008' });
+  const record = await store.get(intent.intentId);
+  record.executionPayload.to = '0x0000000000000000000000000000000000000009';
+  await store.transition(intent.intentId, 'awaiting_approval', record);
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), /integrity check/);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+});
+
+test('unknown broadcast outcome is persisted and never blindly retried', async () => {
+  const { service, store, events } = fixture({ execute: async () => {
+    const error = new Error('RPC timeout after send');
+    error.broadcastAttempted = true;
+    throw error;
+  }});
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000009' });
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), { statusCode: 202 });
+  assert.equal((await store.get(intent.intentId)).status, 'execution_unknown');
+  assert.equal(events.some(([name]) => name === 'release'), false);
+});
+
+test('secret-bearing prepared data is rejected', async () => {
+  const { service } = fixture({ prepare: async () => ({
+    summary: { operation: 'test' }, executionPayload: { to: '0x1', privateKey: 'secret' }
+  })});
+  await assert.rejects(() => service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000010'
+  }), /Secret-bearing/);
+});
+
+test('HTTP agent handler requires its own bearer token and idempotency key', async () => {
+  const { service } = fixture();
+  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
+  const unauthorized = await handler({ requestContext: { http: { method: 'POST' } }, rawPath: '/v1/transaction-intents', headers: {}, body: '{}' });
+  assert.equal(unauthorized.statusCode, 401);
+  const missingKey = await handler({
+    requestContext: { http: { method: 'POST' } }, rawPath: '/v1/transaction-intents',
+    headers: { authorization: 'Bearer ' + TOKEN }, body: JSON.stringify(REQUEST)
+  });
+  assert.equal(missingKey.statusCode, 400);
+});
+
+test('HTTP owner approval cannot be accessed with agent identity alone', async () => {
+  const { service } = fixture();
+  const agentHandler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
+  const ownerHandler = createOwnerApprovalHandler({
+    service,
+    authenticateOwner: async (event) => event.ownerAuthenticated ? { ownerId: OWNER } : null
+  });
+  const created = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000011' });
+  const event = {
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/transaction-intents/' + created.intentId + '/approve',
+    headers: { authorization: 'Bearer ' + TOKEN },
+    body: JSON.stringify({ approvalProof: 'valid-proof-approve' })
+  };
+  assert.equal((await ownerHandler(event)).statusCode, 401);
+  assert.equal((await agentHandler(event)).statusCode, 404);
+});
+
+test('approval HTTP route requires exactly one proof field and owner authentication', async () => {
+  const { service } = fixture();
+  const ownerHandler = createOwnerApprovalHandler({
+    service, authenticateOwner: async () => ({ ownerId: OWNER })
+  });
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000012' });
+  const badBody = await ownerHandler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/transaction-intents/' + intent.intentId + '/decline',
+    body: JSON.stringify({ approvalProof: 'valid-proof-decline', ownerId: OWNER })
+  });
+  assert.equal(badBody.statusCode, 400);
+});
+
+test('canonical payload digest is stable across object key order', () => {
+  assert.equal(digest({ b: 2, a: 1 }), digest({ a: 1, b: 2 }));
+});

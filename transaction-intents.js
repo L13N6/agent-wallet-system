@@ -1,0 +1,435 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const INTENT_TTL_MIN_MS = 60_000;
+const INTENT_TTL_MAX_MS = 15 * 60_000;
+const SECRET_FIELDS = new Set([
+  'privatekey', 'secretkey', 'mnemonic', 'seed', 'seedphrase', 'password',
+  'walletsecret', 'encryptedstore', 'ciphertext', 'keystore', 'rawtransaction',
+  'signedtransaction'
+]);
+
+class IntentError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+function canonicalize(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonicalize).join(',') + ']';
+  const keys = Object.keys(value).sort();
+  return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonicalize(value[key])).join(',') + '}';
+}
+
+function digest(value) {
+  return crypto.createHash('sha256').update(canonicalize(value), 'utf8').digest('hex');
+}
+
+function normalizeFieldName(name) {
+  return String(name).replace(/[^a-z0-9]/gi, '').toLowerCase();
+}
+
+function assertNoSecretFields(value, seen = new WeakSet()) {
+  if (value === null || typeof value !== 'object') return;
+  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    throw new IntentError(400, 'Binary and secret material are not accepted');
+  }
+  if (seen.has(value)) throw new IntentError(400, 'Circular data is not accepted');
+  seen.add(value);
+  for (const [key, child] of Object.entries(value)) {
+    if (SECRET_FIELDS.has(normalizeFieldName(key))) {
+      throw new IntentError(400, 'Secret-bearing fields are not accepted');
+    }
+    assertNoSecretFields(child, seen);
+  }
+  seen.delete(value);
+}
+
+function cloneJson(value) {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (_) {
+    throw new IntentError(400, 'Request must contain valid JSON data');
+  }
+}
+
+function validateIdentity(value, label) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 128 || /[\r\n]/.test(value)) {
+    throw new TypeError(label + ' must be a non-empty string of at most 128 characters');
+  }
+  return value;
+}
+
+function publicIntent(intent) {
+  return {
+    intentId: intent.intentId,
+    status: intent.status,
+    summary: intent.summary,
+    payloadHash: intent.payloadHash,
+    policyHash: intent.policyHash || null,
+    createdAt: intent.createdAt,
+    expiresAt: intent.expiresAt,
+    updatedAt: intent.updatedAt,
+    transaction: intent.transactionResult || null,
+    failure: intent.failure || null
+  };
+}
+
+function createMemoryIntentStore() {
+  const records = new Map();
+  const idempotency = new Map();
+  function idemKey(actorId, key) {
+    return actorId + ':' + key;
+  }
+  return Object.freeze({
+    async get(intentId) {
+      const item = records.get(intentId);
+      return item ? cloneJson(item) : null;
+    },
+    async getByIdempotency(actorId, key) {
+      const intentId = idempotency.get(idemKey(actorId, key));
+      return intentId ? this.get(intentId) : null;
+    },
+    async create(intent, key) {
+      const lookup = idemKey(intent.agentId, key);
+      if (records.has(intent.intentId)) throw new Error('Duplicate transaction intent ID');
+      if (idempotency.has(lookup)) return { created: false, intent: await this.get(idempotency.get(lookup)) };
+      records.set(intent.intentId, cloneJson(intent));
+      idempotency.set(lookup, intent.intentId);
+      return { created: true, intent: cloneJson(intent) };
+    },
+    async transition(intentId, expectedStatus, nextIntent) {
+      const current = records.get(intentId);
+      if (!current || current.status !== expectedStatus) return false;
+      records.set(intentId, cloneJson(nextIntent));
+      return true;
+    }
+  });
+}
+
+function createDynamoDbIntentStore({ client, commands, tableName }) {
+  if (!client || typeof client.send !== 'function') throw new TypeError('DynamoDB client with send() is required');
+  if (!commands || !commands.GetCommand || !commands.TransactWriteCommand || !commands.UpdateCommand) {
+    throw new TypeError('DynamoDB GetCommand, TransactWriteCommand and UpdateCommand constructors are required');
+  }
+  if (typeof tableName !== 'string' || tableName.length < 3 || tableName.length > 255) {
+    throw new TypeError('A valid DynamoDB table name is required');
+  }
+
+  const keyHash = (value) => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+
+  async function getItem(pk) {
+    const result = await client.send(new commands.GetCommand({
+      TableName: tableName,
+      Key: { pk, sk: 'META' },
+      ConsistentRead: true
+    }));
+    return result.Item || null;
+  }
+
+  async function get(intentId) {
+    const item = await getItem('INTENT#' + intentId);
+    return item?.record ? item.record : null;
+  }
+
+  async function getByIdempotency(agentId, idempotencyKey) {
+    const pk = 'IDEMP#' + keyHash(agentId) + '#' + keyHash(idempotencyKey);
+    const item = await getItem(pk);
+    return item?.intentId ? get(item.intentId) : null;
+  }
+
+  async function create(intent, idempotencyKey) {
+    const intentPk = 'INTENT#' + intent.intentId;
+    const idemPk = 'IDEMP#' + keyHash(intent.agentId) + '#' + keyHash(idempotencyKey);
+    const now = Math.floor(Date.now() / 1000);
+    const ttl = Math.floor(Number(intent.expiresAt) / 1000) + 24 * 60 * 60;
+
+    try {
+      await client.send(new commands.TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: tableName,
+              Item: {
+                pk: intentPk, sk: 'META', status: intent.status,
+                updatedAt: intent.updatedAt, expiresAt: intent.expiresAt,
+                ttl, record: intent
+              },
+              ConditionExpression: 'attribute_not_exists(pk)'
+            }
+          },
+          {
+            Put: {
+              TableName: tableName,
+              Item: {
+                pk: idemPk, sk: 'META', intentId: intent.intentId,
+                createdAt: intent.createdAt, ttl
+              },
+              ConditionExpression: 'attribute_not_exists(pk)'
+            }
+          }
+        ]
+      }));
+      return { created: true, intent };
+    } catch (error) {
+      const name = error?.name || error?.Code;
+      if (name !== 'TransactionCanceledException' && name !== 'ConditionalCheckFailedException') throw error;
+      const existing = await getByIdempotency(intent.agentId, idempotencyKey);
+      if (existing) return { created: false, intent: existing };
+      throw error;
+    }
+  }
+
+  async function transition(intentId, expectedStatus, nextIntent) {
+    try {
+      await client.send(new commands.UpdateCommand({
+        TableName: tableName,
+        Key: { pk: 'INTENT#' + intentId, sk: 'META' },
+        UpdateExpression: 'SET #status = :nextStatus, #updatedAt = :updatedAt, #record = :record',
+        ConditionExpression: '#status = :expectedStatus',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#updatedAt': 'updatedAt',
+          '#record': 'record'
+        },
+        ExpressionAttributeValues: {
+          ':expectedStatus': expectedStatus,
+          ':nextStatus': nextIntent.status,
+          ':updatedAt': nextIntent.updatedAt,
+          ':record': nextIntent
+        }
+      }));
+      return true;
+    } catch (error) {
+      const name = error?.name || error?.Code;
+      if (name === 'ConditionalCheckFailedException') return false;
+      throw error;
+    }
+  }
+
+  return Object.freeze({ get, getByIdempotency, create, transition });
+}
+
+function createTransactionIntentService({
+  store,
+  ownerId,
+  prepare,
+  execute,
+  verifyApproval,
+  revalidatePolicy,
+  releaseReservations,
+  clock = Date.now,
+  idGenerator = crypto.randomUUID,
+  ttlMs = 5 * 60_000
+}) {
+  if (!store || !['get', 'getByIdempotency', 'create', 'transition'].every((name) => typeof store[name] === 'function')) {
+    throw new TypeError('A durable intent store implementing get/getByIdempotency/create/transition is required');
+  }
+  validateIdentity(ownerId, 'ownerId');
+  for (const [name, fn] of Object.entries({ prepare, execute, verifyApproval, revalidatePolicy, releaseReservations })) {
+    if (typeof fn !== 'function') throw new TypeError(name + ' callback is required');
+  }
+  if (!Number.isInteger(ttlMs) || ttlMs < INTENT_TTL_MIN_MS || ttlMs > INTENT_TTL_MAX_MS) {
+    throw new TypeError('ttlMs must be between 60 seconds and 15 minutes');
+  }
+
+  async function createIntent({ agentId, request, idempotencyKey }) {
+    validateIdentity(agentId, 'agentId');
+    if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new IntentError(400, 'A 16-128 character idempotency key is required');
+    }
+    assertNoSecretFields(request);
+    const safeRequest = cloneJson(request);
+    const requestHash = digest(safeRequest);
+    const existing = await store.getByIdempotency(agentId, idempotencyKey);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
+      return publicIntent(existing);
+    }
+
+    const prepared = await prepare({ agentId, ownerId, request: safeRequest });
+    if (!prepared || typeof prepared !== 'object' || !prepared.executionPayload || !prepared.summary) {
+      throw new Error('Transaction preparation must return summary and executionPayload');
+    }
+    assertNoSecretFields(prepared);
+    const executionPayload = cloneJson(prepared.executionPayload);
+    const summary = cloneJson(prepared.summary);
+    const now = Number(clock());
+    const intent = {
+      intentId: idGenerator(),
+      agentId,
+      ownerId,
+      status: 'awaiting_approval',
+      requestHash,
+      payloadHash: digest(executionPayload),
+      policyHash: prepared.policyHash || null,
+      approvalNonce: crypto.randomBytes(32).toString('base64url'),
+      executionPayload,
+      summary,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+      expiresAt: now + ttlMs
+    };
+    const created = await store.create(intent, idempotencyKey);
+    if (!created.created) {
+      if (created.intent.requestHash !== requestHash) throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
+      return publicIntent(created.intent);
+    }
+    return publicIntent(intent);
+  }
+
+  async function getForAgent(agentId, intentId) {
+    validateIdentity(agentId, 'agentId');
+    const intent = await store.get(intentId);
+    if (!intent || intent.agentId !== agentId) throw new IntentError(404, 'Transaction intent not found');
+    return publicIntent(intent);
+  }
+
+  async function getForOwner(ownerIdentity, intentId) {
+    if (ownerIdentity !== ownerId) throw new IntentError(404, 'Transaction intent not found');
+    const intent = await store.get(intentId);
+    if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
+    return {
+      ...publicIntent(intent),
+      approval: {
+        nonce: intent.approvalNonce,
+        message: {
+          domain: 'Agent Wallet System',
+          purpose: 'Approve exactly one prepared wallet transaction',
+          intentId: intent.intentId,
+          payloadHash: intent.payloadHash,
+          policyHash: intent.policyHash,
+          ownerId: intent.ownerId,
+          expiresAt: intent.expiresAt
+        }
+      }
+    };
+  }
+
+  async function transition(intent, expected, nextStatus, extra = {}) {
+    const updated = {
+      ...intent,
+      ...extra,
+      status: nextStatus,
+      updatedAt: new Date(Number(clock())).toISOString()
+    };
+    if (!(await store.transition(intent.intentId, expected, updated))) {
+      throw new IntentError(409, 'Transaction intent has already changed state');
+    }
+    return updated;
+  }
+
+  async function release(intent, reason) {
+    await releaseReservations({
+      intentId: intent.intentId,
+      executionPayload: intent.executionPayload,
+      reason
+    });
+  }
+
+  async function decide({ ownerIdentity, intentId, decision, approvalProof }) {
+    if (ownerIdentity !== ownerId) throw new IntentError(403, 'Owner authentication required');
+    if (!['approve', 'decline'].includes(decision)) throw new IntentError(400, 'Decision must be approve or decline');
+    if (typeof approvalProof !== 'string' || approvalProof.length < 16 || approvalProof.length > 4096) {
+      throw new IntentError(400, 'A valid owner approval proof is required');
+    }
+    let intent = await store.get(intentId);
+    if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
+    const now = Number(clock());
+    if (intent.status !== 'awaiting_approval') throw new IntentError(409, 'Transaction intent is not awaiting approval');
+    if (Number(intent.expiresAt) <= now) {
+      intent = await transition(intent, 'awaiting_approval', 'expired');
+      await release(intent, 'expired');
+      throw new IntentError(410, 'Transaction intent expired; nothing was signed or broadcast');
+    }
+    if (digest(intent.executionPayload) !== intent.payloadHash) {
+      await transition(intent, 'awaiting_approval', 'tampered');
+      await release(intent, 'payload-integrity-failure');
+      throw new IntentError(409, 'Transaction intent integrity check failed');
+    }
+
+    const approvalMessage = {
+      domain: 'Agent Wallet System',
+      purpose: 'Approve exactly one prepared wallet transaction',
+      decision,
+      intentId: intent.intentId,
+      payloadHash: intent.payloadHash,
+      policyHash: intent.policyHash,
+      nonce: intent.approvalNonce,
+      ownerId: intent.ownerId,
+      expiresAt: intent.expiresAt
+    };
+    const verified = await verifyApproval({ ownerIdentity, approvalMessage, approvalProof });
+    if (verified !== true) throw new IntentError(403, 'Owner approval proof is invalid');
+
+    if (decision === 'decline') {
+      intent = await transition(intent, 'awaiting_approval', 'declined', { decidedAt: new Date(now).toISOString() });
+      await release(intent, 'owner-declined');
+      return publicIntent(intent);
+    }
+
+    intent = await transition(intent, 'awaiting_approval', 'approved', { decidedAt: new Date(now).toISOString() });
+    let policyValid = false;
+    try {
+      policyValid = await revalidatePolicy({
+        intentId: intent.intentId,
+        executionPayload: intent.executionPayload,
+        policyHash: intent.policyHash,
+        ownerId: intent.ownerId
+      }) === true;
+    } catch (_) {
+      policyValid = false;
+    }
+    if (!policyValid) {
+      intent = await transition(intent, 'approved', 'policy_blocked', { failure: 'Wallet policy changed or could not be revalidated' });
+      await release(intent, 'policy-revalidation-failed');
+      throw new IntentError(403, 'Wallet policy blocked this transaction; nothing was signed or broadcast');
+    }
+
+    intent = await transition(intent, 'approved', 'executing');
+    try {
+      const transactionResult = await execute({
+        intentId: intent.intentId,
+        executionPayload: intent.executionPayload,
+        payloadHash: intent.payloadHash,
+        ownerApproval: approvalMessage
+      });
+      assertNoSecretFields(transactionResult);
+      const result = cloneJson(transactionResult);
+      const finalStatus = result?.status === 'confirmed' ? 'confirmed' : 'submitted';
+      intent = await transition(intent, 'executing', finalStatus, { transactionResult: result });
+      return publicIntent(intent);
+    } catch (error) {
+      const ambiguous = error?.broadcastAttempted === true || error?.executionOutcomeUnknown === true;
+      const status = ambiguous ? 'execution_unknown' : 'failed';
+      intent = await transition(intent, 'executing', status, {
+        failure: ambiguous
+          ? 'Broadcast outcome is unknown. Reconcile the chain before any retry.'
+          : 'Execution failed before a confirmed broadcast.'
+      });
+      if (!ambiguous) await release(intent, 'execution-failed-before-broadcast');
+      throw new IntentError(ambiguous ? 202 : 502, intent.failure);
+    }
+  }
+
+  return Object.freeze({
+    createIntent,
+    getForAgent,
+    getForOwner,
+    decide
+  });
+}
+
+module.exports = {
+  IntentError,
+  canonicalize,
+  digest,
+  assertNoSecretFields,
+  createMemoryIntentStore,
+  createDynamoDbIntentStore,
+  createTransactionIntentService,
+  publicIntent
+};

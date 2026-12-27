@@ -129,6 +129,157 @@ paths:
                 $ref: '#/components/schemas/DataResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/transaction-intents:
+    post:
+      operationId: createTransactionIntent
+      summary: Prepare a transaction intent and request owner approval
+      security:
+        - AgentBearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Intent awaiting owner approval
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Idempotency key conflict
+  /v1/transaction-intents/{intentId}:
+    get:
+      operationId: getTransactionIntent
+      summary: Read an agent-owned transaction intent status
+      security:
+        - AgentBearerAuth: []
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Intent state and approved transaction summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Intent not found
+  /v1/owner/transaction-intents/{intentId}:
+    get:
+      operationId: getOwnerTransactionIntent
+      summary: Retrieve the exact transaction details for owner review
+      security:
+        - OwnerAuth: []
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Owner review details and approval challenge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/owner/transaction-intents/{intentId}/approve:
+    post:
+      operationId: approveTransactionIntent
+      summary: Approve a transaction using owner-authenticated signature proof
+      security:
+        - OwnerAuth: []
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approvalProof]
+              properties:
+                approvalProof:
+                  type: string
+                  minLength: 16
+                  maxLength: 4096
+      responses:
+        '200':
+          description: Transaction submitted or confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Approval proof or policy validation failed
+        '409':
+          description: Intent already decided or executed
+  /v1/owner/transaction-intents/{intentId}/decline:
+    post:
+      operationId: declineTransactionIntent
+      summary: Decline a transaction intent; no signing or broadcast occurs
+      security:
+        - OwnerAuth: []
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approvalProof]
+              properties:
+                approvalProof:
+                  type: string
+                  minLength: 16
+                  maxLength: 4096
+      responses:
+        '200':
+          description: Intent declined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/policy:
     get:
       operationId: getWalletPolicy
