@@ -13,12 +13,13 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Wallet Controls**: Create, list, import, address lookup, delete, local spending policy with recipient allowlists, per-transaction caps, daily limits, and a JSONL audit trail that excludes keys and passwords.
 - **Portfolio and Inspection**: Native-asset and user-specified ERC-20 balances, token metadata checks, transaction simulation, approval inspection/revocation, and DApp reputation-provider hooks.
 - **Solana Support**: Native SOL transfers and classic SPL Token transfers using Solana's current web3.js v3-compatible token client.
-- **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and explicit approval.
+- **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and CLI confirmation or local-agent policy enforcement.
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
-- **Muse Code workspace wallet**: A local stdio MCP server runs inside the project workspace. Encrypted wallet storage, spending policy and audit data stay in `.agent-wallet-system/`; Muse can create its agent wallet and sign/broadcast policy-bounded EVM transfers without a separate VPS or a user's browser-wallet signature.
-- **Optional remote Agent Wallet API**: Existing OpenAPI transaction-intent and remote-signer components remain available for deployments that intentionally use a separate backend. They are not required for Muse workspace mode.
+- **Local-agent autonomous wallet**: An opt-in stdio MCP server lets a trusted local agent create and operate its own encrypted workspace wallet, then sign and broadcast policy-bounded EVM transfers without a user's browser-wallet signature.
+- **Separate Muse profile**: Muse's local signer guard exposes no wallet tools and never loads private-key material. Muse transactions require an independent provider-managed TEE/MPC signer; no provider-specific connector is bundled.
+- **Optional remote software signer**: Existing OpenAPI transaction-intent components can run on a separate backend, but a remote software signer is not automatically TEE/MPC custody.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
 ## Supported Networks
@@ -80,22 +81,25 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | solana.js | Solana wallet loading, SOL balances and transfers, plus classic SPL Token transfers. |
 | uniswap-swap.js | Quote-first Uniswap V2-compatible swap engine with exact approvals and slippage protection. |
 | agent-adapter.js | Framework-neutral bridge for agent-hosted secret retrieval and user confirmation callbacks. |
-| muse-mcp-server.js | Workspace-local Muse Code stdio MCP server for wallet bootstrap, EVM reads, policy-bounded transfers and audit access. |
+| local-agent-mcp-server.js | Opt-in local-agent stdio MCP server for workspace wallet bootstrap, EVM reads/transfers, mandatory policy and audit access. |
+| muse-mcp-server.js | Signerless Muse guard; exposes no wallet tools and has no wallet-store dependency. |
 | agent-api.js | Serverless-compatible, bearer-authenticated read-only HTTP handler for cloud agents. |
 | wallet-cli.js | Interactive command-line interface for EVM and Solana operations. |
 | generate.js / generate-solana.js | EVM and Solana wallet generation. |
 | recovery.js | Explicitly confirmed recovery-material export for offline backup. |
 | index.js | CommonJS entry point for all modules. |
 
-## Muse Code workspace integration
+## Agent profiles
 
-The recommended Muse Code path is the local MCP server documented in [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md). It stores encrypted wallet data, policy and audit logs in the workspace and signs EVM native/ERC-20 transfers locally. No VPS, remote signer API or external secret manager is required. The bridge enforces per-transaction and daily spend limits for every transfer and never returns private-key material through MCP.
+The `local-agent` profile is for a trusted local agent. Configure [local-agent-mcp-server.js](local-agent-mcp-server.js) with `AGENT_WALLET_PROFILE=local`; it owns an encrypted workspace wallet and signs/broadcasts EVM native/ERC-20 transfers under mandatory spending limits. See [docs/INSTALL-LOCAL-AGENT.md](docs/INSTALL-LOCAL-AGENT.md).
+
+The `muse` profile is deliberately signerless. Do not install the local-agent server in Muse. Its guard server exposes no wallet tools. A Muse transaction integration requires a provider-managed TEE/MPC signer outside the workspace and outside agent-controlled processes. This repository does not yet include a provider-specific TEE/MPC adapter. See [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md).
 
 ## Optional Cloud Agent API
 
-The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. Separate transaction-intent handlers support policy-bound EVM transfer preparation and a finalizer intended for Muse Sensitive Write review. This optional architecture uses a separately deployed backend and is not needed for workspace-native Muse operation.
+The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. Separate transaction-intent handlers support policy-bound EVM transfer preparation and a software-signer finalizer. This optional architecture uses a separately deployed backend; it is not TEE/MPC custody and is not the Muse profile.
 
-The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the focused Muse connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
+The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the legacy connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
 
 ## Transaction intents and owner approval
 
@@ -108,8 +112,9 @@ See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
 ## Installation guides
 
 - [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
-- [Connect Muse Code directly to a workspace-local agent wallet](docs/INSTALL-MUSE-WORKSPACE.md). No extra VPS or remote signer is needed.
-- [Optional: connect Muse to a remote Agent Wallet System signer](docs/INSTALL-MUSE-CLOUD.md). Use this only when a separate backend host is intentional.
+- [Install the autonomous local-agent workspace wallet](docs/INSTALL-LOCAL-AGENT.md).
+- [Muse signerless profile and TEE/MPC boundary](docs/INSTALL-MUSE-WORKSPACE.md).
+- [Optional legacy remote software signer](docs/INSTALL-MUSE-CLOUD.md). This is not a TEE/MPC implementation.
 
 ## Requirements
 
@@ -129,7 +134,7 @@ The generic CLI default encrypted store is portable across agent frameworks:
 ~/.agent-wallet-system/wallets.enc
 ~~~
 
-Muse workspace mode overrides the CLI default and stores wallet files under the project-local `.agent-wallet-system/` directory. For the generic CLI, set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
+The local-agent MCP profile stores wallet files under the project-local `.agent-wallet-system/` directory. Muse mode does not create or open a local wallet. For the generic CLI, set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
 
 ~~~bash
 export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"
@@ -239,7 +244,7 @@ const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
 // await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
 ~~~
 
-The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. The encrypted wallet file is one shared store protected by one master password, not one password per wallet name; `getPassword` must return that same store password for every wallet operation (including wallet listing). Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. The encrypted wallet file is one shared store protected by one master password, not one password per wallet name; `getPassword` must return that same store password for every wallet operation (including wallet listing). Connect callbacks to the host's trusted secret-entry and approval mechanisms. A standalone local-agent MCP server is included for trusted local runtimes; it is intentionally separate from the signerless Muse profile.
 
 ## LI.FI Swap and Bridge Routing
 

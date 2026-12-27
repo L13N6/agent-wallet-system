@@ -1,6 +1,6 @@
 ---
 name: agent-wallet-system
-description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin, with a native Muse Code workspace MCP bridge. Use it for agent-owned wallet creation, balances, policy-bounded transfers, portfolio reads and audit history.
+description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin. Provides a workspace-local autonomous signing profile for trusted local agents and a separate signerless Muse profile.
 ---
 
 # Agent Wallet System
@@ -10,9 +10,10 @@ description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bit
 - Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
 - Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
 - The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
-- The repository includes `muse-mcp-server.js`, a local stdio MCP server for Muse Code. Its project skill lives under `.agents/skills/agent-wallet-system/`.
-- The Muse workspace bridge keeps wallet files under `.agent-wallet-system/`, not `$HOME/.agent-wallet-system/`. See `docs/INSTALL-MUSE-WORKSPACE.md`.
-- The remote cloud REST and transaction-intent API is optional and still requires a separately deployed backend.
+- The repository has two deliberately separate profiles: `local-agent` and `muse`.
+- `local-agent-mcp-server.js` is an opt-in local stdio MCP server for trusted local agents. It requires `AGENT_WALLET_PROFILE=local` and stores its wallet data in the selected project workspace.
+- `muse-mcp-server.js` is a signerless fail-closed guard. It must not load the wallet store or expose local signing tools. Muse requires an independent TEE/MPC signing provider; no provider-specific adapter is bundled yet.
+- The existing remote cloud API is a separately deployed software-signer architecture, not automatically TEE/MPC custody.
 
 ## Install
 Requires Node.js 22 or newer:
@@ -82,13 +83,15 @@ EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, opti
 
 Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoin addresses are native SegWit P2WPKH (BIP84).
 
-## Muse Code workspace mode
+## Local-agent workspace mode
 
-For a local Muse Code agent wallet, configure the `agent-wallet-system` stdio server in the Muse Code `mcp_servers` settings, then use `wallet_bootstrap_testnet`, `wallet_list`, `wallet_address`, `evm_balance`, `evm_portfolio`, `evm_send_native`, `evm_send_token`, `wallet_policy_get` and `wallet_audit_list`. The local wallet data is stored in the workspace `.agent-wallet-system/` folder. The server asks for the encrypted-store password through a hidden controlling-terminal prompt when its process starts. Do not pass that password through environment variables, command arguments, project files or model prompts.
+For a trusted local agent, configure `local-agent-mcp-server.js` with `AGENT_WALLET_PROFILE=local`. The server stores encrypted wallet data under the project workspace `.agent-wallet-system/` directory. It asks for the wallet-store password through a hidden controlling-terminal prompt when its process starts, then signs and broadcasts policy-bounded EVM transfers autonomously. Do not pass the password through environment variables, command arguments, project files or model prompts.
 
-The MCP bridge marks transactions as side-effecting tools. Muse Code host approval remains independent of the wallet signature. Use the Auto-review profile for judge-mediated approvals; it may still fall back to a human decision when a call is not eligible or the judge is unavailable. The wallet engine itself signs and broadcasts after the MCP call is admitted. This is local encrypted software custody, not a TEE or MPC.
+See `docs/INSTALL-LOCAL-AGENT.md` for setup.
 
-See `docs/INSTALL-MUSE-WORKSPACE.md` for setup.
+## Muse profile
+
+Muse mode is deliberately signerless. Do not register the local-agent MCP server in Muse. `muse-mcp-server.js` exposes no wallet tools and does not load wallet-store code. A Muse transaction integration requires an independent provider-managed TEE/MPC signer whose keys remain outside the workspace and agent-controlled processes. No provider-specific TEE/MPC connector is bundled yet. See `docs/INSTALL-MUSE-WORKSPACE.md`.
 
 ## Cloud agent transaction intent and owner approval
 
@@ -148,7 +151,7 @@ The password provider must use a secure local credential mechanism. The optional
 
 ## Local spending policy
 
-Policy is optional. Configure `~/.agent-wallet-system/policy.json` with a JSON object containing `version: 1`, `default`, and optional per-wallet settings. `maxPerTransaction` and `dailySpendLimits` use human-readable decimal amounts keyed by asset symbol (for SPL assets, use the mint address as the asset key). `requireRecipientWhitelist: true` requires the target address to be present in `allowedRecipients`. The host should review policy changes before applying them.
+For the local-agent MCP profile, transfer policy is mandatory. The bridge requires both per-transaction and daily spend limits for the selected asset and fails closed when either is missing. For direct CLI and other integrations, policy remains configurable. Policy is stored at `~/.agent-wallet-system/policy.json` by the generic CLI unless `AGENT_WALLET_POLICY` is overridden. Configure `~/.agent-wallet-system/policy.json` with a JSON object containing `version: 1`, `default`, and optional per-wallet settings. `maxPerTransaction` and `dailySpendLimits` use human-readable decimal amounts keyed by asset symbol (for SPL assets, use the mint address as the asset key). `requireRecipientWhitelist: true` requires the target address to be present in `allowedRecipients`. The local-agent MCP bridge deliberately exposes no policy-write tool, so the agent cannot raise its own limits through that interface.
 
 ## Support boundaries
 - The Uniswap helper supports V2-compatible `swapExactTokensForETH` routers with wrapped-native output. LI.FI routing currently supports its single-step `/quote` endpoint only.
