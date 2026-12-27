@@ -6,6 +6,7 @@ const { parseUnitsExact } = require('./lib/amounts');
 
 const NETWORKS = Object.freeze({
   ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com', explorer: 'https://etherscan.io' },
+  'ethereum-sepolia': { chainId: 11155111n, symbol: 'ETH', rpcEnv: 'ETHEREUM_SEPOLIA_RPC_URL', rpc: 'https://ethereum-sepolia-rpc.publicnode.com', explorer: 'https://sepolia.etherscan.io' },
   bsc: { chainId: 56n, symbol: 'BNB', rpcEnv: 'BSC_RPC_URL', rpc: 'https://bsc-dataseed.binance.org', explorer: 'https://bscscan.com' },
   polygon: { chainId: 137n, symbol: 'POL', rpcEnv: 'POLYGON_RPC_URL', rpc: 'https://polygon-rpc.com', explorer: 'https://polygonscan.com' },
   base: { chainId: 8453n, symbol: 'ETH', rpcEnv: 'BASE_RPC_URL', rpc: 'https://mainnet.base.org', explorer: 'https://basescan.org' },
