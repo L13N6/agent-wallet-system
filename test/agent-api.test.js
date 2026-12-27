@@ -152,3 +152,20 @@ test('cloud API supports API Gateway v1 request event shape', async () => {
   });
   assert.equal(result.statusCode, 200);
 });
+
+
+test('cloud API rejects paths outside /v1 and non-canonical slash paths', async () => {
+ const handler=createAgentApiHandler({adapter:createAdapter(),bearerToken:TOKEN});
+ assert.equal((await handler(request('/anything/wallets'))).statusCode,404);
+ assert.equal((await handler(request('/v1//wallets'))).statusCode,404);
+ assert.equal((await handler(request('/v1/wallets/'))).statusCode,404);
+});
+test('cloud API fails closed for API-key and passphrase aliases in adapter responses', async () => {
+ for(const field of ['apiKey','provider_api_key','passphrase','walletCredentials']){
+  const adapter=createAdapter({wallets:{list:async()=>[{name:'main',[field]:'never-return-this-secret'}]}});
+  const handler=createAgentApiHandler({adapter,bearerToken:TOKEN});
+  const result=await handler(request('/v1/wallets'));
+  assert.equal(result.statusCode,500,field);
+  assert.doesNotMatch(result.body,/never-return-this-secret/);
+ }
+});

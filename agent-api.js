@@ -1,21 +1,14 @@
 'use strict';
 
 const crypto = require('crypto');
-
-const SECRET_FIELDS = new Set([
-  'privatekey', 'secretkey', 'mnemonic', 'seed', 'seedphrase',
-  'password', 'walletsecret', 'encryptedstore', 'ciphertext', 'keystore'
-]);
+const { registerHandlerCredentials } = require('./auth-credentials');
+const { isSecretFieldName } = require('./secret-fields');
 
 class ApiError extends Error {
   constructor(statusCode, message) {
     super(message);
     this.statusCode = statusCode;
   }
-}
-
-function normalizeFieldName(name) {
-  return String(name).replace(/[^a-z0-9]/gi, '').toLowerCase();
 }
 
 function assertSafeResponse(value, seen = new WeakSet()) {
@@ -26,7 +19,7 @@ function assertSafeResponse(value, seen = new WeakSet()) {
   if (seen.has(value)) throw new Error('Circular response data is not allowed');
   seen.add(value);
   for (const [key, child] of Object.entries(value)) {
-    if (SECRET_FIELDS.has(normalizeFieldName(key))) {
+    if (isSecretFieldName(key)) {
       throw new Error('A response contained a prohibited secret field');
     }
     assertSafeResponse(child, seen);
@@ -54,8 +47,17 @@ function getPath(event) {
 }
 
 function decodePathSegments(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') ||
+      pathname.includes('//') || pathname.length < 2 || pathname.endsWith('/')) {
+    throw new ApiError(404, 'Resource not found');
+  }
   try {
-    return pathname.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+    return pathname.slice(1).split('/').map((part) => {
+      const decoded = decodeURIComponent(part);
+      if (!decoded || decoded.includes('/') || decoded.includes('\\') ||
+          decoded === '.' || decoded === '..') throw new Error('Invalid path segment');
+      return decoded;
+    });
   } catch (_) {
     throw new ApiError(400, 'Invalid request path encoding');
   }
@@ -130,6 +132,7 @@ function createAgentApiHandler({ adapter, bearerToken }) {
   }
 
   async function executeRead(segments, query) {
+    if (segments[0] !== 'v1') throw new ApiError(404, 'Resource not found');
     if (segments.length === 2 && segments[1] === 'capabilities') {
       allowQuery(query, []);
       return {
@@ -227,7 +230,7 @@ function createAgentApiHandler({ adapter, bearerToken }) {
     throw new ApiError(404, 'Resource not found');
   }
 
-  return async function handler(event = {}) {
+  const handler = async function handler(event = {}) {
     if (!isAuthorized(event)) {
       return response(401, { error: 'Unauthorized' }, { 'www-authenticate': 'Bearer' });
     }
@@ -252,6 +255,6 @@ function createAgentApiHandler({ adapter, bearerToken }) {
       return response(500, { error: 'Internal server error' });
     }
   };
+  return registerHandlerCredentials(handler, { read: bearerToken });
 }
-
 module.exports = { createAgentApiHandler };

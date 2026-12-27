@@ -647,3 +647,12 @@ test('EIP-191 owner approval refuses a tampered display summary before signature
   assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'summary-integrity-failure'));
   assert.equal(events.some(([name]) => name === 'execute'), false);
 });
+
+
+test('transaction intent input rejects API-key and passphrase aliases', async () => {
+ const {service}=fixture();
+ for(const [field,value]of [['apiKey','not-to-store'],['passphrase','not-to-store'],['provider_credentials','not-to-store']]){
+  const request={...REQUEST,metadata:{[field]:value}};
+  await assert.rejects(()=>service.createIntent({agentId:AGENT,request,idempotencyKey:'req-secret-field-'+field.padEnd(12,'x')}),/Secret-bearing fields/);
+ }
+});

@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { IntentError } = require('./transaction-intents');
+const { registerHandlerCredentials } = require('./auth-credentials');
 
 function getHeader(headers, name) {
   if (!headers || typeof headers !== 'object') return '';
@@ -73,7 +74,7 @@ function createAgentTransactionHandler({ service, bearerToken, executeBearerToke
     throw new TypeError('agentIdentity must be configured by the trusted backend');
   }
 
-  return async function agentTransactionHandler(event = {}) {
+  const handler = async function agentTransactionHandler(event = {}) {
     const method = methodOf(event);
     const path = pathOf(event);
     const executeSensitive = /^\/v1\/transaction-intents\/([0-9a-f-]{36})\/execute$/.exec(path);
@@ -116,8 +117,8 @@ function createAgentTransactionHandler({ service, bearerToken, executeBearerToke
       return errorJson(error);
     }
   };
+  return registerHandlerCredentials(handler, { agent: bearerToken, execute: executeBearerToken });
 }
-
 function createConversationReplyHandler({ service }) {
   if (!service || typeof service.decideFromConversationReply !== 'function') {
     throw new TypeError('A transaction intent service with authenticated conversation support is required');

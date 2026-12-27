@@ -34,6 +34,7 @@ paths:
             type: string
             minLength: 16
             maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]{16,128}$'
       requestBody:
         required: true
         content:
@@ -123,7 +124,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExecutionResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '202':
           description: Broadcast outcome is unknown; reconcile chain status before any retry.
           content:
@@ -138,6 +139,8 @@ paths:
           description: Wallet policy blocked the transfer.
         '409':
           description: Summary changed, approval already consumed, or intent already decided.
+        '404':
+          $ref: '#/components/responses/NotFound'
         '410':
           description: Intent expired; no signing or broadcast occurred.
 components:
@@ -179,15 +182,15 @@ components:
           pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
-          minLength: 1
-          maxLength: 64
+          enum: [ethereum, ethereum-sepolia, avalanche, avalanche-fuji, xlayer, xlayer-testnet, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia]
+          description: Lower-case EVM network identifier supported by the current EVM adapter.
           description: Explicit supported EVM network identifier, e.g. ethereum-sepolia. The wallet name must be allowlisted by the remote signer.
         to:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
+          pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
     TokenTransferIntentRequest:
       type: object
       additionalProperties: false
@@ -201,8 +204,8 @@ components:
           pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
-          minLength: 1
-          maxLength: 64
+          enum: [ethereum, ethereum-sepolia, avalanche, avalanche-fuji, xlayer, xlayer-testnet, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia]
+          description: Lower-case EVM network identifier supported by the current EVM adapter.
         tokenAddress:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
@@ -211,7 +214,7 @@ components:
           pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
+          pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
     ApprovedTransactionSummary:
       type: object
       additionalProperties: false
@@ -274,6 +277,29 @@ components:
             updatedAt:
               type: string
               format: date-time
+            transaction:
+              anyOf:
+                - type: object
+                  properties:
+                    status:
+                      type: string
+                      enum: [submitted, confirmed]
+                    txHash:
+                      type: string
+                    network:
+                      type: string
+                    chainId:
+                      type: string
+                  additionalProperties: true
+                - type: 'null'
+            approvalMethod:
+              type: [string, 'null']
+              enum: [wallet_signature, authenticated_chat, runtime_sensitive_write_gate_unverified, null]
+            decidedAt:
+              type: [string, 'null']
+              format: date-time
+            failure:
+              type: [string, 'null']
     ExecutionResponse:
       type: object
       required: [data]
@@ -320,6 +346,12 @@ components:
               $ref: '#/components/schemas/ErrorResponse'
       BadRequest:
         description: Invalid request parameters or body.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorResponse'
+      NotFound:
+        description: Transaction intent was not found.
         content:
           application/json:
             schema:

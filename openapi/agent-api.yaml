@@ -23,9 +23,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/CapabilitiesResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/wallets:
     get:
       operationId: listWallets
@@ -36,9 +43,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/WalletListResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/wallets/{walletName}/address:
     get:
       operationId: getWalletAddress
@@ -52,11 +66,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/WalletAddressResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/balances/{chain}/{walletName}:
     get:
       operationId: getWalletBalance
@@ -76,11 +99,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/BalanceResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/portfolio/{walletName}:
     get:
       operationId: getWalletPortfolio
@@ -94,9 +126,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/PortfolioResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/audit:
     get:
       operationId: listAuditEvents
@@ -129,9 +172,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/AuditResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/transaction-intents:
     post:
       operationId: createTransactionIntent
@@ -160,13 +212,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '400':
           $ref: '#/components/responses/TransactionBadRequest'
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '409':
           description: Idempotency key conflict
+        '403':
+          $ref: '#/components/responses/TransactionForbidden'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+
   /v1/transaction-intents/{intentId}/execute:
     post:
       operationId: executeSensitiveEvmTransfer
@@ -237,9 +294,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '202':
           description: Broadcast outcome unknown; reconcile chain status before retrying
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionErrorResponse'
         '400':
           $ref: '#/components/responses/TransactionBadRequest'
         '401':
@@ -250,6 +311,13 @@ paths:
           description: Prepared transaction details changed or intent already decided
         '410':
           description: Prepared intent expired
+        '404':
+          $ref: '#/components/responses/TransactionNotFound'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+        '502':
+          $ref: '#/components/responses/TransactionBadGateway'
+
   /v1/transaction-intents/{intentId}:
     get:
       operationId: getTransactionIntent
@@ -269,11 +337,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '404':
           description: Intent not found
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+
   /v1/owner/transaction-intents/{intentId}:
     get:
       operationId: getOwnerTransactionIntent
@@ -293,9 +364,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/OwnerIntentResponse'
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
+        '404':
+          $ref: '#/components/responses/TransactionNotFound'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+
   /v1/owner/transaction-intents/{intentId}/approve:
     post:
       operationId: approveTransactionIntent
@@ -327,13 +403,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '403':
           description: Approval proof or policy validation failed
         '409':
           description: Intent already decided or executed
+        '404':
+          $ref: '#/components/responses/TransactionNotFound'
+        '410':
+          $ref: '#/components/responses/TransactionGone'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+        '502':
+          $ref: '#/components/responses/TransactionBadGateway'
+
   /v1/owner/conversation-replies:
     post:
       operationId: submitAuthenticatedConversationReply
@@ -358,13 +443,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/ConversationReplyResponse'
         '202':
           description: Reply was ambiguous; intent remains pending with no execution
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/ConversationReplyResponse'
         '400':
           $ref: '#/components/responses/TransactionBadRequest'
         '401':
@@ -375,6 +460,15 @@ paths:
           description: Intent is no longer awaiting approval
         '410':
           description: Intent expired; no transaction was signed or broadcast
+        '404':
+          $ref: '#/components/responses/TransactionNotFound'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+        '502':
+          $ref: '#/components/responses/TransactionBadGateway'
+        '503':
+          $ref: '#/components/responses/TransactionUnavailable'
+
   /v1/owner/transaction-intents/{intentId}/decline:
     post:
       operationId: declineTransactionIntent
@@ -406,9 +500,24 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/IntentResponse'
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
+        '400':
+          $ref: '#/components/responses/TransactionBadRequest'
+        '403':
+          $ref: '#/components/responses/TransactionForbidden'
+        '404':
+          $ref: '#/components/responses/TransactionNotFound'
+        '409':
+          $ref: '#/components/responses/TransactionConflict'
+        '410':
+          $ref: '#/components/responses/TransactionGone'
+        '500':
+          $ref: '#/components/responses/TransactionInternalError'
+        '502':
+          $ref: '#/components/responses/TransactionBadGateway'
+
   /v1/policy:
     get:
       operationId: getWalletPolicy
@@ -419,9 +528,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/PolicyResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   /v1/security/tokens/{network}/{tokenAddress}:
     get:
       operationId: inspectToken
@@ -444,9 +562,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataResponse'
+                $ref: '#/components/schemas/TokenInspectionResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -498,14 +627,13 @@ components:
           pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
-          minLength: 1
-          maxLength: 64
+          enum: [ethereum, ethereum-sepolia, avalanche, avalanche-fuji, xlayer, xlayer-testnet, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia]
         to:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
+          pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
     TokenTransferIntentRequest:
       type: object
       additionalProperties: false
@@ -519,8 +647,7 @@ components:
           pattern: '^[a-zA-Z0-9._-]{1,64}$'
         network:
           type: string
-          minLength: 1
-          maxLength: 64
+          enum: [ethereum, ethereum-sepolia, avalanche, avalanche-fuji, xlayer, xlayer-testnet, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia]
         tokenAddress:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
@@ -529,7 +656,139 @@ components:
           pattern: '^0x[a-fA-F0-9]{40}$'
         amount:
           type: string
-          pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
+          pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]*)(\.[0-9]{1,18})?$'
+    ApprovedTransactionSummary:
+      type: object
+      additionalProperties: false
+      required: [operation, walletName, network, chainId, from, to, asset, amount, estimatedMaximumFee, gasLimit]
+      properties:
+        operation: { type: string, enum: [evm.transferNative, evm.transferToken] }
+        walletName: { type: string }
+        network: { type: string }
+        chainId: { type: string }
+        from: { type: string }
+        to: { type: string }
+        asset: { type: string }
+        amount: { type: string }
+        estimatedMaximumFee: { type: string }
+        gasLimit: { type: string }
+        tokenAddress: { type: string }
+        tokenSymbol: { type: string }
+    IntentData:
+      type: object
+      required: [intentId, status, summary, payloadHash, policyHash, summaryHash, approvalHash, createdAt, expiresAt, updatedAt, transaction, approvalMethod, decidedAt, failure]
+      properties:
+        intentId: { type: string, format: uuid }
+        status: { type: string, enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+        summary: { $ref: '#/components/schemas/ApprovedTransactionSummary' }
+        payloadHash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        policyHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        summaryHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        approvalHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: integer, minimum: 0, description: Unix epoch milliseconds. }
+        updatedAt: { type: string, format: date-time }
+        transaction:
+          anyOf:
+            - type: object
+              properties:
+                status: { type: string, enum: [submitted, confirmed] }
+                txHash: { type: string }
+                network: { type: string }
+                chainId: { type: string }
+              additionalProperties: true
+            - type: 'null'
+        approvalMethod:
+          type: [string, 'null']
+          enum: [wallet_signature, authenticated_chat, runtime_sensitive_write_gate_unverified, null]
+        decidedAt: { type: [string, 'null'], format: date-time }
+        failure: { type: [string, 'null'] }
+    IntentResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/IntentData' }
+    OwnerIntentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/IntentData'
+            - type: object
+              required: [approval]
+              properties:
+                approval:
+                  type: object
+                  properties:
+                    messages:
+                      type: object
+                      properties:
+                        approve: { type: object, additionalProperties: true }
+                        decline: { type: object, additionalProperties: true }
+    ConversationReplyResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          properties:
+            replyStatus: { type: string, enum: [approved, declined, unclear] }
+            status: { type: string, enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+          additionalProperties: true
+    CapabilitiesResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [apiVersion, access, writeOperationsEnabled, endpoints]
+          properties:
+            apiVersion: { type: string, const: '1' }
+            access: { type: string, const: read-only }
+            writeOperationsEnabled: { type: boolean, const: false }
+            endpoints: { type: array, items: { type: string } }
+            note: { type: string }
+    WalletListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { type: object, additionalProperties: true } }
+    WalletAddressResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    BalanceResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    PortfolioResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    AuditResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { type: object, additionalProperties: true } }
+    PolicyResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    TokenInspectionResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
     TransactionErrorResponse:
       type: object
       required: [data]
@@ -538,42 +797,80 @@ components:
           type: object
           required: [error]
           properties:
-            error:
-              type: string
-    DataResponse:
-      type: object
-      required: [data]
-      properties:
-        data:
-          description: Result returned by the selected read-only wallet operation
-    ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
+            error: { type: string }
   responses:
     TransactionUnauthorized:
       description: Missing or invalid transaction API bearer token.
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
     TransactionBadRequest:
       description: Invalid transaction API request.
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/TransactionErrorResponse'
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionForbidden:
+      description: Transaction or owner policy rejected the requested operation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionNotFound:
+      description: Transaction intent or resource was not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionConflict:
+      description: Transaction intent state or immutable request conflicts with the operation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionGone:
+      description: Transaction intent expired.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionBadGateway:
+      description: Execution failed before a confirmed broadcast.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionUnavailable:
+      description: Authenticated conversation approval is not configured.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionInternalError:
+      description: Unexpected transaction API error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
     Unauthorized:
-      description: Missing or invalid bearer token
+      description: Missing or invalid read API bearer token.
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     BadRequest:
-      description: Invalid request parameters
+      description: Invalid read API request.
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Read resource not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    MethodNotAllowed:
+      description: HTTP method is not supported for this read endpoint.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotImplemented:
+      description: Read adapter capability is not configured.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: Unexpected read API error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }

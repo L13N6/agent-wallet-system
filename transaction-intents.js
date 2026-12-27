@@ -2,14 +2,10 @@
 
 const crypto = require('crypto');
 const { ethers } = require('ethers');
+const { isSecretFieldName } = require('./secret-fields');
 
 const INTENT_TTL_MIN_MS = 60_000;
 const INTENT_TTL_MAX_MS = 15 * 60_000;
-const SECRET_FIELDS = new Set([
-  'privatekey', 'secretkey', 'mnemonic', 'seed', 'seedphrase', 'password',
-  'walletsecret', 'encryptedstore', 'ciphertext', 'keystore', 'rawtransaction',
-  'signedtransaction'
-]);
 
 class IntentError extends Error {
   constructor(statusCode, message) {
@@ -29,10 +25,6 @@ function digest(value) {
   return crypto.createHash('sha256').update(canonicalize(value), 'utf8').digest('hex');
 }
 
-function normalizeFieldName(name) {
-  return String(name).replace(/[^a-z0-9]/gi, '').toLowerCase();
-}
-
 function assertNoSecretFields(value, seen = new WeakSet()) {
   if (value === null || typeof value !== 'object') return;
   if (Buffer.isBuffer(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
@@ -41,7 +33,7 @@ function assertNoSecretFields(value, seen = new WeakSet()) {
   if (seen.has(value)) throw new IntentError(400, 'Circular data is not accepted');
   seen.add(value);
   for (const [key, child] of Object.entries(value)) {
-    if (SECRET_FIELDS.has(normalizeFieldName(key))) {
+    if (isSecretFieldName(key)) {
       throw new IntentError(400, 'Secret-bearing fields are not accepted');
     }
     assertNoSecretFields(child, seen);
