@@ -121,6 +121,62 @@ test('daily spending reservations are atomic under parallel requests', async () 
   }), /daily spend limit/);
 });
 
+test('broadcast requires a live unconsumed daily-spend reservation', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const policy = await guard.assertTransferAllowed({
+    walletName: 'reservation-wallet',
+    network: 'base',
+    asset: 'ETH',
+    amount: '0.25',
+    to: '0x0000000000000000000000000000000000000006'
+  });
+  assert.ok(policy.reservationId);
+  assert.equal(
+    guard.assertSpendReservationActive(policy.reservationId, {
+      walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
+    }).active,
+    true
+  );
+
+  const history = guard.readAuditLog();
+  const reservation = history.find((event) => event.reservationId === policy.reservationId);
+  reservation.expiresAt = Date.now() - 1;
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\n') + '\n', { mode: 0o600 });
+  assert.throws(
+    () => guard.assertSpendReservationActive(policy.reservationId, {
+      walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
+    }),
+    /reservation expired/
+  );
+});
+
+test('spend reservation cannot be reused or applied to a different wallet', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const policy = await guard.assertTransferAllowed({
+    walletName: 'reservation-owner',
+    network: 'base',
+    asset: 'ETH',
+    amount: '0.1',
+    to: '0x0000000000000000000000000000000000000007'
+  });
+  assert.throws(
+    () => guard.assertSpendReservationActive(policy.reservationId, {
+      walletName: 'someone-else', network: 'base', asset: 'ETH'
+    }),
+    /wallet mismatch/
+  );
+  guard.recordAudit({
+    type: 'transfer.broadcast', walletName: 'reservation-owner', network: 'base',
+    asset: 'ETH', amount: '0.1', reservationId: policy.reservationId, status: 'success'
+  });
+  assert.throws(() => guard.assertSpendReservationActive(policy.reservationId), /already consumed/);
+  assert.deepEqual(guard.assertSpendReservationActive(null), {
+    active: false, reason: 'no-daily-limit-reservation'
+  });
+});
+
 test('active spend reservations continue counting across UTC midnight', () => {
   const now = Date.parse('2026-12-28T00:05:00.000Z');
   const startOfDay = Date.parse('2026-12-28T00:00:00.000Z');
