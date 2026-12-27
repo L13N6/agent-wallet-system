@@ -312,33 +312,30 @@ function revalidateTransferPolicy({ reservationId, details, policyHash }) {
     const amount = parseDecimal18(String(details.amount));
     const maxMap = config.maxPerTransaction || {};
     const dailyMap = config.dailySpendLimits || {};
-    if (options.requirePolicy === true && maxMap[details.asset] === undefined) {
+    if (maxMap[details.asset] === undefined) {
       throw new Error('Cloud transaction blocked: maxPerTransaction must be configured for ' + details.asset);
     }
-    if (options.requirePolicy === true && dailyMap[details.asset] === undefined) {
-      throw new Error('Cloud transaction blocked: dailySpendLimits must be configured for ' + details.asset);
-    }
-    if (maxMap[details.asset] !== undefined && amount > parseDecimal18(String(maxMap[details.asset]))) {
+    if (amount > parseDecimal18(String(maxMap[details.asset]))) {
       throw new Error('Cloud transaction blocked: maxPerTransaction policy failed');
     }
-    const dailyMap = config.dailySpendLimits || {};
-    if (dailyMap[details.asset] !== undefined && !reservationId) {
+    if (dailyMap[details.asset] === undefined) {
+      throw new Error('Cloud transaction blocked: dailySpendLimits must be configured for ' + details.asset);
+    }
+    if (!reservationId) {
       throw new Error('Cloud transaction blocked: daily spend reservation is missing');
     }
-    if (reservationId) {
-      const history = readAuditLog();
-      const reservation = history.find((event) => event.type === 'spend.reserved' && event.reservationId === reservationId);
-      const released = history.some((event) => event.type === 'spend.reservation-released' && event.reservationId === reservationId);
-      const claimed = history.some((event) => event.type === 'spend.broadcast-claimed' && event.reservationId === reservationId);
-      const committed = history.some((event) => SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed');
-      if (!reservation || released || claimed || committed || Number(reservation.expiresAt) <= Date.now()) {
-        throw new Error('Cloud transaction blocked: reservation is missing, expired, released, or already used');
-      }
-      if (!sameSpendKey(reservation, details) ||
-          parseDecimal18(String(reservation.amount)) !== amount ||
-          normalizeRecipient(details.network, reservation.to) !== normalizeRecipient(details.network, details.to)) {
-        throw new Error('Cloud transaction blocked: reservation does not match the approved transaction');
-      }
+    const history = readAuditLog();
+    const reservation = history.find((event) => event.type === 'spend.reserved' && event.reservationId === reservationId);
+    const released = history.some((event) => event.type === 'spend.reservation-released' && event.reservationId === reservationId);
+    const claimed = history.some((event) => event.type === 'spend.broadcast-claimed' && event.reservationId === reservationId);
+    const committed = history.some((event) => SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed');
+    if (!reservation || released || claimed || committed || Number(reservation.expiresAt) <= Date.now()) {
+      throw new Error('Cloud transaction blocked: reservation is missing, expired, released, or already used');
+    }
+    if (!sameSpendKey(reservation, details) ||
+        parseDecimal18(String(reservation.amount)) !== amount ||
+        normalizeRecipient(details.network, reservation.to) !== normalizeRecipient(details.network, details.to)) {
+      throw new Error('Cloud transaction blocked: reservation does not match the approved transaction');
     }
     return true;
   });
@@ -456,11 +453,17 @@ async function assertTransferAllowed(details, options = {}) {
   if (details.skipRecipientWhitelist !== true) enforceRecipientPolicy(config, details);
   const amount = parseDecimal18(String(details.amount));
   const maxMap = config.maxPerTransaction || {};
+  const dailyMap = config.dailySpendLimits || {};
+  if (options.requirePolicy === true && maxMap[details.asset] === undefined) {
+    throw new Error('Cloud transaction blocked: maxPerTransaction must be configured for ' + details.asset);
+  }
+  if (options.requirePolicy === true && dailyMap[details.asset] === undefined) {
+    throw new Error('Cloud transaction blocked: dailySpendLimits must be configured for ' + details.asset);
+  }
   if (maxMap[details.asset] !== undefined && amount > parseDecimal18(String(maxMap[details.asset]))) {
     recordAudit({ type: 'policy.denied', walletName: details.walletName, network: details.network, asset: details.asset, amount: details.amount, to: details.to, status: 'blocked' });
     throw new Error(`Wallet policy blocked this transfer: exceeds maxPerTransaction for ${details.asset}`);
   }
-  const dailyMap = config.dailySpendLimits || {};
   if (dailyMap[details.asset] !== undefined) {
     const reservationId = reserveDailySpend(
       details, amount, parseDecimal18(String(dailyMap[details.asset]))
