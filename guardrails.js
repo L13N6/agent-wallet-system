@@ -12,9 +12,9 @@ function getDataPath(envName, fallback) {
 function ensurePrivateDirectory(filePath) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
   const stat = fs.lstatSync(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Wallet data directory must be a real directory');
+  if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
 }
 
 function parseDecimal18(value) {
@@ -202,16 +202,23 @@ function reserveDailySpend(details, amount, limit) {
 
 function readPolicy() {
   const filePath = getDataPath('AGENT_WALLET_POLICY', 'policy.json');
+  let fd;
   try {
-    const stat = fs.lstatSync(filePath);
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Wallet policy must be a regular file, not a symlink');
+    const noFollow = process.platform === 'win32' ? 0 : (fs.constants.O_NOFOLLOW || 0);
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new Error('Wallet policy must be a regular file, not a symlink');
     if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) throw new Error('Wallet policy permissions must be owner-only (0600)');
-    const policy = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const policy = JSON.parse(fs.readFileSync(fd, 'utf8'));
     if (!policy || typeof policy !== 'object' || Array.isArray(policy) || (policy.version !== undefined && policy.version !== 1)) throw new Error('Unsupported wallet policy format');
     return policy;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_) {}
+    }
   }
 }
 
