@@ -197,6 +197,39 @@ test('spend reservation cannot be claimed by another wallet or reused after broa
   });
 });
 
+test('a spend reservation can only be claimed by one concurrent process', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const policy = await guard.assertTransferAllowed({
+    walletName: 'claim-race-wallet',
+    network: 'base',
+    asset: 'ETH',
+    amount: '0.2',
+    to: '0x0000000000000000000000000000000000000009'
+  });
+  const { execFile } = require('node:child_process');
+  const { promisify } = require('node:util');
+  const execFileAsync = promisify(execFile);
+  const guardPath = path.join(__dirname, '..', 'guardrails.js');
+  const childScript = `
+    const guard = require(${JSON.stringify(guardPath)});
+    try {
+      guard.claimSpendReservationForBroadcast(${JSON.stringify(policy.reservationId)}, {
+        walletName: 'claim-race-wallet', network: 'base', asset: 'ETH'
+      });
+      process.stdout.write('claimed');
+    } catch (error) {
+      if (/already claimed/.test(error.message)) process.stdout.write('denied');
+      else { console.error(error); process.exitCode = 1; }
+    }
+  `;
+  const results = await Promise.all(Array.from({ length: 8 }, () =>
+    execFileAsync(process.execPath, ['-e', childScript], { env: { ...process.env } })
+  ));
+  assert.equal(results.filter((result) => result.stdout === 'claimed').length, 1);
+  assert.equal(results.filter((result) => result.stdout === 'denied').length, 7);
+});
+
 test('active spend reservations continue counting across UTC midnight', () => {
   const now = Date.parse('2026-12-28T00:05:00.000Z');
   const startOfDay = Date.parse('2026-12-28T00:00:00.000Z');
