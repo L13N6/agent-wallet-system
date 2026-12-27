@@ -449,6 +449,17 @@ components:
       type: http
       scheme: bearer
       bearerFormat: opaque API token
+      description: Default API credential for read-only endpoints.
+    AgentBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque API token
+      description: Dedicated high-entropy integration token for cloud agent routes, stored in Muse Secure Credentials Store.
+    OwnerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque owner session token
+      description: Separate owner session credential; never supplied to the agent model.
   parameters:
     WalletName:
       name: walletName

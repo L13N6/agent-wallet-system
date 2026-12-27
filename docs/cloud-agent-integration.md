@@ -98,6 +98,12 @@ The Muse flow is two-step and transaction-specific:
 1. Muse calls POST /v1/transaction-intents with a fresh Idempotency-Key. This performs read/preflight checks, simulates the native or ERC-20 transfer, estimates the maximum fee, enforces the wallet policy and creates a short-lived intent/reservation. It does not sign or broadcast.
 2. Muse reads the safe intent summary with GET /v1/transaction-intents/{intentId}. The response shows the network, chain ID, wallet name, sender, recipient, asset or token contract, amount, maximum estimated fee and gas limit.
 3. Muse calls POST /v1/transaction-intents/{intentId}/execute with approvedSummary equal to the exact summary from step 2. This operation is documented in openapi/agent-api.yaml as Sensitive Write. Submit it to Muse with the explicit requested classification Sensitive Write. Every invocation must require the platform's Allow once or Deny decision; never use Always allow.
+
+Requested Muse tool classifications for this API:
+- GET /v1/transaction-intents/{intentId}: Read.
+- POST /v1/transaction-intents: Write (it creates a pending intent and reserves daily spend; it does not sign or broadcast).
+- POST /v1/transaction-intents/{intentId}/execute: Sensitive Write (it can sign and broadcast value).
+The intent-creation operation must be disclosed as a write because it changes durable wallet-system state. Do not classify the transaction finalizer as an ordinary Write or allow Always allow. Muse reviews and assigns the final classifications; the prose annotation here is a request for review, not an approval claim.
 4. Only after the finalizer endpoint is invoked does the service compare the entire approvedSummary to the stored summary and its commitment hash, verify the intent is still awaiting approval and unexpired, recheck the payload hash, revalidate the current wallet policy, claim the one-time spend reservation, sign and broadcast the immutable prepared payload. Changed recipient, amount, network, token, gas limit or fee summary is rejected. A new transaction requires a new intent and a new Sentinel approval.
 5. Deny must stop the finalizer tool invocation. No API execution occurs and no transaction is broadcast. The intent expires after its configured TTL; the reserved daily spend is bounded by the reservation expiry. When Muse polls the intent after expiry, the backend marks it expired and releases its reservation. An execution_unknown response must be reconciled on-chain before any retry.
 
