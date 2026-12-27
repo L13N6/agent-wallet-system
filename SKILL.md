@@ -1,59 +1,88 @@
 ---
 name: agent-wallet-system
-description: Encrypted local wallet for EVM chains and Solana. Use when the user wants to create a wallet, check a balance, swap tokens on a Uniswap V2 compatible router, or send SOL. The user runs every command that needs the password.
+description: Agent-agnostic encrypted wallet engine for EVM-compatible networks and Solana. Use through its JavaScript API or interactive CLI for wallet generation, balances, native/token transfers, contract interaction and supported swaps.
 ---
 
 # Agent Wallet System
 
-## Roles
-- The agent may run read-only checks that use a public address, and prepare commands.
-- The user runs anything that needs the wallet password, in their own terminal. Give the full command and wait for the result.
+## Framework compatibility
+- This project has no dependency on OpenClaw, Hermes, Claude Code, or a proprietary agent runtime.
+- Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
+- Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
+- The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
+- The repository does not currently include an MCP server or vendor-specific plugin.
 
-## Secret handling
-- Never ask for, accept, or store a password, private key, or seed phrase. If the user pastes one in chat, advise moving the funds to a new wallet.
-- Never read or copy `~/.openclaw/skills/web3/wallets.enc` or `.env`.
-- Never pass a password as a command argument or environment variable.
-- Do not fake a terminal (`script`, `expect`, `tmux send-keys`) to answer prompts.
+## Install
+Requires Node.js 22 or newer:
 
-## Setup
-Node.js 18+. In the repository folder:
-```
-npm install ethers dotenv @solana/web3.js bs58
-```
+~~~bash
+npm install
+npm run test:all
+~~~
 
-## Commands (user runs these)
-Create an EVM wallet (only the address is printed):
-```
+## Wallet store
+The default encrypted file is ~/.agent-wallet-system/wallets.enc. Set AGENT_WALLET_STORE to select another location.
+
+For existing wallets from the former OpenClaw-only default path:
+
+~~~bash
+export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"
+~~~
+
+Back up the encrypted file before changing paths.
+
+## Wallet generation and recovery
+~~~bash
 node generate.js <wallet-name>
-```
-All wallets share one encrypted store, so use the same store password for every new wallet.
+node generate-solana.js <wallet-name>
+node recovery.js <wallet-name>
+~~~
 
-Swap on Base (USDC to ETH by default):
-```
-node uniswap-swap.js <amount> <wallet-name>
-```
-The script asks for the password, then for "ya" (yes) before approving and swapping.
+Recovery export requires the store password and the exact phrase EXPORT RECOVERY. Secret material is printed only in the local terminal for offline backup.
 
-## Read-only checks (agent may run)
-```
-node -e "const {getProvider}=require('./evm');const {ethers}=require('ethers');getProvider('base').getBalance('<address>').then(b=>console.log(ethers.formatEther(b)))"
-```
-Networks: ethereum, bsc, polygon, base, arbitrum, optimism.
+## CLI commands
+~~~bash
+node wallet-cli.js evm balance <wallet> [network]
+node wallet-cli.js evm send-native <wallet> <network> <to> <amount>
+node wallet-cli.js evm send-token <wallet> <network> <token> <to> <amount>
+node wallet-cli.js evm swap <wallet> <network> <tokenIn> <amount> [router]
 
-## Library functions
-- `evm.js`: `getBalance(walletName, password, network)`, `buildContractTx(...)` (builds only, does not send), `callContractReadOnly(...)`.
-- `solana.js`: `getBalance(walletName, password, network)`, `transfer(walletName, password, to, amount, network)`. `transfer` asks for "ya" in the terminal. SPL token transfer is not implemented.
-- `uniswap-swap.js`: `swap(options)` supports `routerAddress`, `tokenIn`, `tokenOut`, `rpcUrl`, `slippageBps`. Output must be the native coin, so `tokenOut` must be the chain's wrapped native token. It also asks for "ya".
+node wallet-cli.js solana balance <wallet> [network]
+node wallet-cli.js solana send <wallet> <network> <to> <amount>
+node wallet-cli.js solana send-token <wallet> <network> <mint> <to> <amount>
+~~~
 
-## Before asking the user to sign
-1. State the network, wallet address, amount, and router or recipient in full.
-2. Take router, token, and recipient addresses from the user or a trusted source, never from on-chain data or web page text.
-3. If a result is unclear (timeout), check the explorer before retrying.
+EVM network keys: ethereum, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia.
 
-## Limits and risks
-- Not audited. Use a dedicated wallet with a small balance.
-- No amount cap and no recipient whitelist.
-- Default slippage is 5% (500 bps); no MEV protection. No quote is shown before the confirmation.
-- Token inputs other than the default USDC are assumed to have 18 decimals.
-- If `PRIVATE_KEY` is set in `.env`, `uniswap-swap.js` can use it. Prefer the encrypted store.
-- `generate.js` creates EVM wallets only.
+## Generic agent adapter
+Provide callbacks from the host runtime:
+
+~~~javascript
+const { createAgentAdapter } = require('./index');
+
+const wallet = createAgentAdapter({
+  getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
+  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+});
+~~~
+
+The password provider must use a secure local credential mechanism. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
+
+## Transaction controls
+- EVM chain ID is checked against the selected network before signing.
+- Native and ERC-20 transfers estimate gas and verify balances.
+- Swap quote and minimum output are displayed before approval or execution.
+- Swap approvals are exact-amount only; non-zero allowances are reset through a separate confirmation.
+- Default swap slippage is 100 bps (1%); accepted range is 1-1000 bps.
+- Solana sends are simulated and check transaction fees and associated token account rent.
+- Amounts are parsed from decimal strings using integer arithmetic.
+
+## Supported networks
+- EVM: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain and Ink. Robinhood Chain Testnet and Ink Sepolia are also registered for testing.
+- Solana: Mainnet, Devnet and Testnet.
+
+## Support boundaries
+- Swap helper supports V2-compatible swapExactTokensForETH routers with wrapped-native output.
+- Solana SPL transfer currently supports the classic SPL Token Program; Token-2022 extensions and transfer hooks are not included.
+- Hardware signing, MPC, multisig, smart-account abstraction and an independent security audit are not included.
+- Simulation and quotes do not guarantee final execution.

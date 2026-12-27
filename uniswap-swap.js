@@ -1,114 +1,213 @@
-// uniswap-swap.js
+'use strict';
+
 const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
-require('dotenv').config();
+const { getProvider, assertNetwork, getNetworkConfig } = require('./evm');
+const { validateSlippageBps, parseUnitsExact } = require('./lib/amounts');
 
-// ABI Minimal for Uniswap V2 Router
 const ROUTER_ABI = [
-  'function swapExactTokensForETH(uint amountIn, uint amountOutMin, address[] calldata path, address to, uint deadline) external returns (uint[] memory amounts)',
-  'function getAmountsOut(uint amountIn, address[] calldata path) external view returns (uint[] memory amounts)'
+  'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] calldata path,address to,uint256 deadline) external returns (uint256[] memory amounts)',
+  'function getAmountsOut(uint256 amountIn,address[] calldata path) external view returns (uint256[] memory amounts)'
 ];
 const ERC20_ABI = [
-  'function approve(address spender, uint256 amount) returns (bool)',
-  'function allowance(address owner, address spender) view returns (uint256)',
-  'function balanceOf(address account) view returns (uint256)'
+  'function approve(address spender,uint256 amount) returns (bool)',
+  'function allowance(address owner,address spender) view returns (uint256)',
+  'function balanceOf(address account) view returns (uint256)',
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)'
 ];
 
-// Config for Base Mainnet
-const DEFAULT_ROUTER = '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24'.toLowerCase();
-const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'.toLowerCase();
-const WETH = '0x4200000000000000000000000000000000000006'.toLowerCase();
+const BASE_ROUTER = '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24';
+const WRAPPED_NATIVE = Object.freeze({
+  ethereum: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+  bsc: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+  polygon: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270',
+  base: '0x4200000000000000000000000000000000000006',
+  arbitrum: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+  optimism: '0x4200000000000000000000000000000000000006'
+});
 
-/**
- * Autonomous Swap from USDC to ETH
- * @param {Object} options Configuration options
- * @param {string} options.amountIn Amount of USDC to swap
- * @param {number} options.slippage Slippage in basis points (default 500 = 5%)
- * @param {string} options.walletName (Optional) Name of wallet in store
- * @param {string} options.password (Optional) Password for wallet store
- * @param {string} options.routerAddress (Optional) Custom router address
- * @param {string} options.tokenIn (Optional) Custom input token address
- */
+async function confirm(options, phrase, message, details = {}) {
+  if (typeof options.confirm === 'function') {
+    if (await options.confirm({ phrase, message, details }) !== true) throw new Error('Transaction cancelled');
+    return;
+  }
+  if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
+}
+
+function requiredAddress(value, label) {
+  if (!ethers.isAddress(value)) throw new Error('Invalid ' + label + ' address');
+  return ethers.getAddress(value);
+}
+
+async function getFeePerGas(provider) {
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('RPC did not return a usable gas price');
+  return feePerGas;
+}
+
 async function swap(options = {}) {
   const {
-    amountIn: amountInUsdc = '0.1',
-    slippageBps = 500,
+    amountIn: amountText,
     walletName,
     password,
-    routerAddress = DEFAULT_ROUTER,
-    tokenIn: tokenInAddr = USDC,
-    tokenOut: tokenOutAddr = WETH,
-    rpcUrl = process.env.RPC_URL || 'https://mainnet.base.org'
+    network = 'base',
+    rpcUrl,
+    expectedChainId,
+    routerAddress,
+    tokenIn,
+    tokenOut,
+    wrappedNativeAddress,
+    slippageBps: requestedSlippage,
+    deadlineSeconds = 1200
   } = options;
 
-  const provider = new ethers.JsonRpcProvider(rpcUrl);
-  let privateKey = process.env.PRIVATE_KEY;
-
-  // Use encrypted store if walletName and password are provided
-  if (walletName && password) {
-    console.log(`🔐 Loading wallet '${walletName}' from encrypted store...`);
-    const walletData = loadWallet(walletName, password);
-    privateKey = walletData.privateKey;
+  if (!walletName || !password) throw new Error('Use an encrypted-store walletName and password; raw keys and .env keys are disabled');
+  if (typeof amountText !== 'string') throw new Error('amountIn must be a decimal string');
+  const slippageBps = validateSlippageBps(requestedSlippage, 100);
+  if (!Number.isInteger(deadlineSeconds) || deadlineSeconds < 60 || deadlineSeconds > 3600) {
+    throw new RangeError('deadlineSeconds must be between 60 and 3600');
   }
 
-  if (!privateKey) throw new Error('No private key provided (via .env or wallet-store)');
-
-  const wallet = new ethers.Wallet(privateKey, provider);
-  const router = new ethers.Contract(routerAddress, ROUTER_ABI, wallet);
-  const tokenContract = new ethers.Contract(tokenInAddr, ERC20_ABI, wallet);
-
-  // Decimals check (assumes 6 for USDC if address matches, else 18 default or fetch)
-  const decimals = tokenInAddr === USDC ? 6 : 18;
-  const amountIn = ethers.parseUnits(amountInUsdc.toString(), decimals);
-  const path = [tokenInAddr, tokenOutAddr];
-
-  console.log(`🔄 Checking Balance for ${wallet.address}...`);
-  const balance = await tokenContract.balanceOf(wallet.address);
-  if (balance < amountIn) throw new Error(`Insufficient balance. Have: ${ethers.formatUnits(balance, decimals)}`);
-
-  if (await ask(`Swap ${amountInUsdc} token ${tokenInAddr} lewat router ${routerAddress}. Ketik "ya": `) !== 'ya') {
-    throw new Error('Dibatalkan');
+  const config = getNetworkConfig(network);
+  const provider = getProvider(network, rpcUrl);
+  const chainId = await assertNetwork(provider, network);
+  if (expectedChainId !== undefined && BigInt(expectedChainId) !== chainId) {
+    throw new Error('Configured expectedChainId does not match the selected network');
   }
 
-  console.log('📋 Checking Allowance...');
-  const allowance = await tokenContract.allowance(wallet.address, routerAddress);
-  if (allowance < amountIn) {
-    console.log('🔓 Approving Token...');
-    const tx = await tokenContract.approve(routerAddress, amountIn);
-    await tx.wait();
-    console.log('✅ Approved');
+  const walletData = loadWallet(walletName, password);
+  if (walletData.chain && walletData.chain !== 'evm') throw new Error('Selected wallet is not an EVM wallet');
+  const wallet = new ethers.Wallet(walletData.privateKey, provider);
+  const chosenRouter = requiredAddress(routerAddress || (network === 'base' ? BASE_ROUTER : ''), 'router');
+  const chosenTokenIn = requiredAddress(tokenIn || '', 'input token');
+  const expectedWrapped = wrappedNativeAddress || WRAPPED_NATIVE[network];
+  const chosenTokenOut = requiredAddress(tokenOut || expectedWrapped || '', 'output token');
+  if (!expectedWrapped || chosenTokenOut.toLowerCase() !== expectedWrapped.toLowerCase()) {
+    throw new Error('This helper requires tokenOut to equal the configured wrapped-native token for the selected chain');
   }
 
-  console.log('📈 Getting Quote...');
-  const amounts = await router.getAmountsOut(amountIn, path);
-  const amountOutMin = (amounts[path.length - 1] * BigInt(10000 - slippageBps)) / 10000n;
-  console.log(`💰 Expected Output: ${ethers.formatEther(amounts[path.length - 1])} ETH`);
+  const [routerCode, inputCode, outputCode] = await Promise.all([
+    provider.getCode(chosenRouter),
+    provider.getCode(chosenTokenIn),
+    provider.getCode(chosenTokenOut)
+  ]);
+  if (routerCode === '0x') throw new Error('Router address has no contract code on the selected chain');
+  if (inputCode === '0x' || outputCode === '0x') throw new Error('Input or output token has no contract code');
 
-  console.log('🚀 Executing Swap...');
-  const deadline = Math.floor(Date.now() / 1000) + 60 * 20;
-  
-  const tx = await router.swapExactTokensForETH(
-    amountIn,
-    amountOutMin,
-    path,
-    wallet.address,
-    deadline,
-    { gasLimit: 300000 }
+  const router = new ethers.Contract(chosenRouter, ROUTER_ABI, wallet);
+  const inputToken = new ethers.Contract(chosenTokenIn, ERC20_ABI, wallet);
+  const outputToken = new ethers.Contract(chosenTokenOut, ERC20_ABI, provider);
+  const [inputDecimals, outputDecimals, inputSymbol, outputSymbol] = await Promise.all([
+    inputToken.decimals(),
+    outputToken.decimals(),
+    inputToken.symbol().catch(() => 'TOKEN'),
+    outputToken.symbol().catch(() => 'WRAPPED')
+  ]);
+  if (Number(inputDecimals) > 36 || Number(outputDecimals) > 36) throw new Error('Unsupported token decimals');
+
+  const amountIn = parseUnitsExact(amountText, Number(inputDecimals));
+  const balance = await inputToken.balanceOf(wallet.address);
+  if (balance < amountIn) throw new Error('Insufficient ' + inputSymbol + ' balance');
+
+  const path = [chosenTokenIn, chosenTokenOut];
+  const quotedAmounts = await router.getAmountsOut(amountIn, path);
+  const quotedOut = quotedAmounts[quotedAmounts.length - 1];
+  const amountOutMin = quotedOut * BigInt(10000 - slippageBps) / 10000n;
+  const deadline = Math.floor(Date.now() / 1000) + deadlineSeconds;
+  let allowance = await inputToken.allowance(wallet.address, chosenRouter);
+  const needsApproval = allowance < amountIn;
+
+  console.log('Network: ' + network + ' (chainId ' + chainId + ')');
+  console.log('Wallet: ' + wallet.address);
+  console.log('Router: ' + chosenRouter);
+  console.log('Input: ' + amountText + ' ' + inputSymbol + ' (' + chosenTokenIn + ')');
+  console.log('Expected output: ' + ethers.formatUnits(quotedOut, Number(outputDecimals)) + ' ' + outputSymbol);
+  console.log('Minimum output: ' + ethers.formatUnits(amountOutMin, Number(outputDecimals)) + ' ' + outputSymbol);
+  console.log('Slippage: ' + (slippageBps / 100) + '%');
+  console.log('Deadline: ' + new Date(deadline * 1000).toISOString());
+
+  if (needsApproval) {
+    if (allowance > 0n) {
+      const resetGas = await inputToken.approve.estimateGas(chosenRouter, 0n);
+      const resetFee = resetGas * 120n / 100n * await getFeePerGas(provider);
+      if (await provider.getBalance(wallet.address) < resetFee) {
+        throw new Error('Insufficient native balance to reset the existing token allowance');
+      }
+      console.log('Existing non-zero allowance must be reset before setting a new exact allowance.');
+      console.log('Estimated reset gas: ' + ethers.formatEther(resetFee) + ' ' + config.symbol);
+      await confirm(options, 'RESET APPROVAL', 'Reset the existing allowance for router ' + chosenRouter + ' to zero', {
+        network, chainId: chainId.toString(), wallet: wallet.address, token: chosenTokenIn,
+        router: chosenRouter, currentAllowance: allowance.toString(), newAllowance: '0'
+      });
+      const resetTx = await inputToken.approve(chosenRouter, 0n, { gasLimit: resetGas * 120n / 100n });
+      const resetReceipt = await resetTx.wait();
+      if (!resetReceipt || resetReceipt.status !== 1) throw new Error('Allowance reset failed');
+      allowance = await inputToken.allowance(wallet.address, chosenRouter);
+      if (allowance !== 0n) throw new Error('Allowance was not reset to zero');
+    }
+
+    const approvalGas = await inputToken.approve.estimateGas(chosenRouter, amountIn);
+    const approvalFee = approvalGas * 120n / 100n * await getFeePerGas(provider);
+    if (await provider.getBalance(wallet.address) < approvalFee) {
+      throw new Error('Insufficient native balance for exact token approval gas');
+    }
+    console.log('Approval will be limited to exactly ' + amountText + ' ' + inputSymbol + '.');
+    console.log('Estimated approval gas: ' + ethers.formatEther(approvalFee) + ' ' + config.symbol);
+    await confirm(options, 'APPROVE', 'Approve exactly ' + amountText + ' ' + inputSymbol + ' for router ' + chosenRouter, {
+      network, chainId: chainId.toString(), wallet: wallet.address, token: chosenTokenIn,
+      tokenSymbol: inputSymbol, amount: amountText, router: chosenRouter, allowance: amountIn.toString()
+    });
+    const approvalTx = await inputToken.approve(chosenRouter, amountIn, { gasLimit: approvalGas * 120n / 100n });
+    const approvalReceipt = await approvalTx.wait();
+    if (!approvalReceipt || approvalReceipt.status !== 1) throw new Error('Token approval failed');
+    allowance = await inputToken.allowance(wallet.address, chosenRouter);
+    if (allowance < amountIn) throw new Error('Token allowance did not reach the required amount');
+  }
+
+  const swapRequest = await router.swapExactTokensForETH.populateTransaction(
+    amountIn, amountOutMin, path, wallet.address, deadline
   );
+  const estimatedGas = await provider.estimateGas({ ...swapRequest, from: wallet.address });
+  const gasLimit = estimatedGas * 120n / 100n;
+  const estimatedFee = gasLimit * await getFeePerGas(provider);
+  if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for swap gas');
 
-  console.log(`📤 Tx Hash: ${tx.hash}`);
+  console.log('Estimated swap gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
+  await confirm(options, 'SWAP', 'Execute swap with minimum output ' + ethers.formatUnits(amountOutMin, Number(outputDecimals)) + ' ' + outputSymbol, {
+    network, chainId: chainId.toString(), wallet: wallet.address, router: chosenRouter,
+    tokenIn: chosenTokenIn, tokenInSymbol: inputSymbol, amountIn: amountText,
+    tokenOut: chosenTokenOut, tokenOutSymbol: outputSymbol,
+    expectedOutput: ethers.formatUnits(quotedOut, Number(outputDecimals)),
+    minimumOutput: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
+    slippageBps, estimatedGas: gasLimit.toString(), estimatedFee: ethers.formatEther(estimatedFee), deadline
+  });
+  const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
   const receipt = await tx.wait();
-  console.log(`🎉 Swap Success! Block: ${receipt.blockNumber}`);
-  return tx.hash;
+  if (!receipt || receipt.status !== 1) throw new Error('Swap transaction failed on-chain');
+  console.log('Swap confirmed: ' + tx.hash + ' (block ' + receipt.blockNumber + ')');
+  return {
+    hash: tx.hash,
+    blockNumber: receipt.blockNumber,
+    chainId: chainId.toString(),
+    amountIn: amountText,
+    expectedAmountOut: ethers.formatUnits(quotedOut, Number(outputDecimals)),
+    minimumAmountOut: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
+    slippageBps
+  };
 }
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  // CLI: node uniswap-swap.js [amount] [walletName]  (password diketik, bukan argumen)
   (async () => {
-    const password = args[1] ? await ask('Password store: ', true) : undefined;
+    if (!args[0] || !args[1]) throw new Error('Usage: node uniswap-swap.js <amount> <wallet-name>');
+    const password = await ask('Wallet-store password: ', true);
     await swap({ amountIn: args[0], walletName: args[1], password });
-  })().catch((e) => { console.error(e.shortMessage || e.message); process.exitCode = 1; });
+  })().catch((error) => {
+    console.error(error.shortMessage || error.message);
+    process.exitCode = 1;
+  });
 }
 
-module.exports = { swap };
+module.exports = { swap, validateSlippageBps };
