@@ -100,14 +100,25 @@ async function tokenInfo(network, tokenAddress, provider) {
   return { decimals: Number(decimals), symbol, native: false };
 }
 
+function getLifiNetworkContext(fromNetwork, toNetwork) {
+  const sourceNetwork = String(fromNetwork || '').toLowerCase();
+  const destinationNetwork = String(toNetwork || fromNetwork || '').toLowerCase();
+  return {
+    sourceNetwork,
+    destinationNetwork,
+    fromConfig: getNetworkConfig(sourceNetwork),
+    toConfig: getNetworkConfig(destinationNetwork)
+  };
+}
+
 async function getQuote(options) {
-  const fromConfig = getNetworkConfig(options.fromNetwork);
-  const toConfig = getNetworkConfig(options.toNetwork || options.fromNetwork);
-  const provider = getProvider(fromConfig.network, options.rpcUrl);
-  await assertNetwork(provider, fromConfig.network);
+  const { sourceNetwork, destinationNetwork, fromConfig, toConfig } =
+    getLifiNetworkContext(options.fromNetwork, options.toNetwork);
+  const provider = getProvider(sourceNetwork, options.rpcUrl);
+  await assertNetwork(provider, sourceNetwork);
   const signer = walletSigner(options.walletName, options.password, provider);
   if (!ethers.isAddress(options.fromToken) || !ethers.isAddress(options.toToken)) throw new Error('Use verified token contract addresses; native asset address is 0x0000000000000000000000000000000000000000');
-  const info = await tokenInfo(fromConfig.network, options.fromToken, provider);
+  const info = await tokenInfo(sourceNetwork, options.fromToken, provider);
   const fromAmount = parseUnitsExact(options.amount, info.decimals);
   const slippage = options.slippage === undefined ? '0.01' : String(options.slippage);
   if (!/^(0\.0*[1-9]\d*|0\.[0-9]+|1(?:\.0+)?)$/.test(slippage) || Number(slippage) > 0.5) throw new Error('LI.FI slippage must be greater than 0 and no more than 0.5 (50%)');
@@ -129,8 +140,8 @@ async function getQuote(options) {
   if (Number(quote.action.fromChainId) !== Number(fromConfig.chainId) || Number(quote.action.toChainId) !== Number(toConfig.chainId)) throw new Error('LI.FI quote chain IDs do not match the requested networks');
   if (String(quote.action.fromAddress || '').toLowerCase() !== signer.address.toLowerCase()) throw new Error('LI.FI quote sender does not match the selected wallet');
   return {
-    provider: 'lifi', request, quote, sourceNetwork: fromConfig.network,
-    destinationNetwork: toConfig.network, sender: signer.address,
+    provider: 'lifi', request, quote, sourceNetwork: sourceNetwork,
+    destinationNetwork: destinationNetwork, sender: signer.address,
     inputSymbol: info.symbol, inputAmount: options.amount, quotedAt: new Date().toISOString()
   };
 }
@@ -167,10 +178,10 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
 async function executeQuote(options) {
   if (!options.quoteResult || options.quoteResult.provider !== 'lifi' || !options.quoteResult.request) throw new Error('Pass the quoteResult returned by getQuote()');
   const original = options.quoteResult;
-  const fromConfig = getNetworkConfig(original.sourceNetwork);
-  const toConfig = getNetworkConfig(original.destinationNetwork);
-  const provider = getProvider(fromConfig.network, options.rpcUrl);
-  await assertNetwork(provider, fromConfig.network);
+  const { sourceNetwork, destinationNetwork, fromConfig, toConfig } =
+    getLifiNetworkContext(original.sourceNetwork, original.destinationNetwork);
+  const provider = getProvider(sourceNetwork, options.rpcUrl);
+  await assertNetwork(provider, sourceNetwork);
   const wallet = walletSigner(options.walletName, options.password, provider);
   if (wallet.address.toLowerCase() !== original.sender.toLowerCase()) throw new Error('Quote belongs to a different wallet');
   const fresh = await apiRequest('/quote', original.request, options);
@@ -183,21 +194,21 @@ async function executeQuote(options) {
   if (BigInt(fresh.action.fromAmount) !== BigInt(original.request.fromAmount)) throw new Error('Fresh quote input amount does not match the requested amount');
   const request = fresh.transactionRequest;
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
-  assertTrustedLifiTarget(fromConfig.network, request.to);
+  assertTrustedLifiTarget(sourceNetwork, request.to);
   if (await provider.getCode(request.to) === '0x') throw new Error('LI.FI Diamond target has no contract code on the source network');
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
   const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
   await assertRecipientAllowed({
-    walletName: options.walletName, network: toConfig.network, to: fresh.action.toAddress,
+    walletName: options.walletName, network: destinationNetwork, to: fresh.action.toAddress,
     asset: original.inputSymbol, amount: original.inputAmount
   });
   await assertTransferAllowed({
-    walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol,
+    walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol,
     amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge',
     skipRecipientWhitelist: true
   });
-  await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
+  await approveIfRequired({ wallet, provider, quote: fresh, network: sourceNetwork, walletName: options.walletName, options });
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
   await provider.call(tx);
   const gasEstimate = await provider.estimateGas(tx);
@@ -208,7 +219,7 @@ async function executeQuote(options) {
   const estimatedFee = gasLimit * feePerGas;
   if (await provider.getBalance(wallet.address) < tx.value + estimatedFee) throw new Error('Insufficient native balance for route value and gas');
   const details = {
-    provider: 'LI.FI', network: fromConfig.network, destinationNetwork: toConfig.network,
+    provider: 'LI.FI', network: sourceNetwork, destinationNetwork: destinationNetwork,
     from: wallet.address, to: request.to, approvalSpender: fresh.estimate?.approvalAddress || null,
     recipient: fresh.action.toAddress,
     inputToken: fresh.action.fromToken?.symbol || fresh.action.fromToken?.address,
@@ -243,6 +254,6 @@ async function getStatus(txHash, fromNetwork, toNetwork, options = {}) {
 }
 
 module.exports = {
-  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, assertTrustedLifiTarget,
+  NATIVE_TOKEN, LIFI_DEPLOYMENTS, getLifiDeployment, getLifiNetworkContext, assertTrustedLifiTarget,
   assertTrustedApprovalSpender, getQuote, executeQuote, getStatus
 };
