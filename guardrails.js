@@ -176,7 +176,7 @@ function recordAudit(event) {
   });
 }
 
-function assertSpendReservationActive(reservationId, details = {}) {
+function claimSpendReservationForBroadcast(reservationId, details = {}) {
   if (!reservationId) return { active: false, reason: 'no-daily-limit-reservation' };
   return withPolicyLock(() => {
     const now = Date.now();
@@ -185,6 +185,10 @@ function assertSpendReservationActive(reservationId, details = {}) {
       SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed'
     );
     if (committed) throw new Error('Wallet policy blocked this transaction: daily spend reservation was already consumed');
+    const claimed = history.some((event) =>
+      event.type === 'spend.broadcast-claimed' && event.reservationId === reservationId
+    );
+    if (claimed) throw new Error('Wallet policy blocked this transaction: daily spend reservation is already claimed by another broadcast attempt');
     const reservation = history.find((event) =>
       event.type === 'spend.reserved' && event.reservationId === reservationId
     );
@@ -195,7 +199,18 @@ function assertSpendReservationActive(reservationId, details = {}) {
     if (details.walletName && reservation.walletName !== details.walletName) throw new Error('Wallet policy reservation wallet mismatch');
     if (details.network && reservation.network !== details.network) throw new Error('Wallet policy reservation network mismatch');
     if (details.asset && reservation.asset !== details.asset) throw new Error('Wallet policy reservation asset mismatch');
-    return { active: true, expiresAt: Number(reservation.expiresAt) };
+    appendAuditUnlocked(makeAuditRecord({
+      type: 'spend.broadcast-claimed',
+      walletName: reservation.walletName,
+      network: reservation.network,
+      asset: reservation.asset,
+      amount: reservation.amount,
+      to: reservation.to,
+      reservationId,
+      expiresAt: reservation.expiresAt,
+      status: 'claimed'
+    }));
+    return { claimed: true, expiresAt: Number(reservation.expiresAt) };
   });
 }
 
@@ -323,5 +338,5 @@ async function assertTransferAllowed(details) {
 
 module.exports = {
   assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy,
-  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, assertSpendReservationActive, RESERVATION_TTL_MS
+  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, claimSpendReservationForBroadcast, RESERVATION_TTL_MS
 };
