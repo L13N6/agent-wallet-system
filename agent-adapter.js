@@ -18,7 +18,7 @@ const auditLog = require('./audit-log');
  * confirm must display the prompt to the user and resolve true only after approval.
  * Passwords, keys and decrypted wallet objects must never be sent to the LLM.
  */
-function createAgentAdapter({ getPassword, confirm }) {
+function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
   if (typeof confirm !== 'function') throw new TypeError('confirm callback is required');
 
@@ -133,6 +133,18 @@ function createAgentAdapter({ getPassword, confirm }) {
       }
     }),
     wallets: Object.freeze({
+      async import(walletName, chain, network = 'mainnet') {
+        if (typeof getImportSecret !== 'function') throw new Error('A secure getImportSecret callback is required for wallet imports');
+        if (!['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) throw new Error('Unsupported wallet family');
+        const secret = await getImportSecret({ walletName, chain, network, purpose: 'import-wallet' });
+        if (typeof secret !== 'string' || secret.trim().length === 0) throw new Error('Secure import-secret provider returned no secret');
+        const password = await passwordFor(walletName, network, 'import-wallet');
+        if (await confirm({ phrase: 'IMPORT WALLET', prompt: 'Import the supplied ' + chain + ' recovery material into the encrypted wallet store', details: { walletName, chain, network } }) !== true) throw new Error('Wallet import cancelled');
+        if (chain === 'evm') return walletManager.importEvmPrivateKey(walletName, secret.trim(), password);
+        if (chain === 'solana') return walletManager.importSolanaSecretKey(walletName, secret.trim(), password);
+        if (chain === 'sui') return walletManager.importSuiSecretKey(walletName, secret.trim(), password, network);
+        return walletManager.importBitcoinMnemonic(walletName, secret, password, network);
+      },
       async create(walletName, chain, network = 'mainnet') {
         if (!['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) throw new Error('Unsupported wallet family');
         const password = await passwordFor(walletName, network, 'create-wallet');

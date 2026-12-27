@@ -25,5 +25,6 @@ test('new modules expose executable APIs', () => {
   assert.equal(typeof api.portfolio.getWalletPortfolio, 'function');
   assert.equal(typeof api.security.scanToken, 'function');
   assert.equal(typeof api.walletManager.importEvmPrivateKey, 'function');
+  assert.equal(typeof api.walletManager.importBitcoinMnemonic, 'function');
   assert.equal(typeof api.auditLog.list, 'function');
 });
