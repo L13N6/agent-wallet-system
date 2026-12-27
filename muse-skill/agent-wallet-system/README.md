@@ -1,26 +1,37 @@
-# Agent Wallet System — Muse Assistant Custom Skill
+# Agent Wallet System — Muse Assistant Skill
 
-Version: 0.1.0
+Version: **0.2.0**
 
-This is a Muse custom-skill package, not the Agent Wallet System runtime and not a wallet connector. It gives Muse a consistent playbook for inspecting the project, explaining chain support, reviewing transaction details, and respecting Muse's signing permissions.
+This package gives Muse a practical wallet workflow through Bankr's officially documented Muse integration. Bankr provisions and operates the wallet; Muse uses the Bankr CLI/Wallet API and stores the Bankr API key in Muse Secure Credentials Store.
 
 ## Contents
 
-- `SKILL.md` — main instructions loaded by Muse.
-- `skill.yaml` — Muse custom-skill catalog metadata.
-- `references/capabilities.md` — current project capability versus Muse integration boundary.
-- `references/muse-security-boundary.md` — runtime, privileged-worker, credential, and Sentinel model.
+- \`SKILL.md\` — complete Muse wallet workflow.
+- \`skill.yaml\` — skill catalog metadata.
+- \`references/bankr-muse-integration.md\` — provider setup, permissions, and commands.
+- \`references/agent-wallet-system-boundaries.md\` — project library versus Muse provider integration.
 
-## Install in Muse
+## Install
 
-Give Muse this ZIP and ask it to:
+Give Muse this ZIP or the GitHub folder and ask it to install the skill folder, then verify it can load \`SKILL.md\`.
 
-> Inspect this ZIP, then install only the `agent-wallet-system` custom skill into the appropriate Muse custom-skills folder. Verify that the skill is discoverable and readable. Do not install wallet binaries, create or import a wallet, connect a signer, configure a custom connector, or attempt a transaction. Report exactly which files were installed.
+After installation, connect Bankr using its official Muse guide:
 
-Muse's own current environment determines the supported skill installation method and path. Community examples commonly use `~/workspace/custom-skills/agent-wallet-system/` with both `SKILL.md` and `skill.yaml`; Muse should verify its active layout rather than assume it.
+https://docs.bankr.bot/guides/connect-bankr-to-muse/
 
-## Important limitation
+Muse should check for \`bankr\` and \`BANKR_API_KEY\` before reporting a wallet as ready. The user must add the API key using Muse Secure Credentials Store, not chat.
 
-A skill is instructions, not a privileged connector. This package cannot grant access to Muse's host-side privileged workers, credential service, or Sentinel permission system. It intentionally does not contain a local signer, wallet generator, remote signer API configuration, or private-key material. Installing the skill does not make wallet signing available.
+## Important custody limitation
 
-Project source: https://github.com/L13N6/agent-wallet-system
+This is not a self-hosted private-key wallet in the Muse Library. Bankr provisions and operates the wallet. Muse stores only the Bankr API credential in its Secure Credentials Store. The raw wallet private key is not made available in this skill or saved as \`wallets.enc\` in the workspace.
+
+If the requirement is specifically to store and inspect the raw private key or encrypted Agent Wallet System keystore in \`~/workspace/AGENT-WALLET-SYSTEM/\`, this Bankr-backed integration does not meet that requirement. The previous local/remote software-signer approaches were rejected by the user's Muse environment and must not be reintroduced under another name.
+
+## Official references
+
+- https://docs.bankr.bot/guides/connect-bankr-to-muse/
+- https://bankr.bot/skill.md
+- https://docs.bankr.bot/wallet-api/overview/
+- https://docs.bankr.bot/security/developer-api/
+- https://docs.bankr.bot/cli/
+- https://github.com/L13N6/agent-wallet-system

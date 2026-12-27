@@ -18,7 +18,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
 - **Local-agent autonomous wallet**: An opt-in stdio MCP server lets a trusted local agent create and operate its own encrypted workspace wallet, then sign and broadcast policy-bounded EVM transfers without a user's browser-wallet signature.
-- **Muse Cloud integration**: Muse uses the remote transaction-intent connector in `openapi/muse-connector.yaml`. The signing service runs outside Muse's agent runtime cell; a process launched from the Muse workspace is not an isolated signer. The remote software-signer model is not TEE/MPC custody.
+- **Muse Assistant wallet integration**: The Muse custom skill uses Bankr's officially documented Muse integration (Bankr CLI + Wallet API) with `BANKR_API_KEY` in Muse Secure Credentials Store. The provider provisions and operates the wallet; the raw private key is not stored in Muse Library.
 - **Optional remote software signer**: Existing OpenAPI transaction-intent components can run on a separate backend, but a remote software signer is not automatically TEE/MPC custody.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
@@ -93,11 +93,11 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 
 The `local-agent` profile is for a trusted local agent. Configure [local-agent-mcp-server.js](local-agent-mcp-server.js) with `AGENT_WALLET_PROFILE=local`; it owns an encrypted workspace wallet and signs/broadcasts EVM native/ERC-20 transfers under mandatory spending limits. See [docs/INSTALL-LOCAL-AGENT.md](docs/INSTALL-LOCAL-AGENT.md).
 
-The `muse` profile uses the remote transaction-intent connector in [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Do not install `local-agent-mcp-server.js` or run a signing daemon inside the Muse workspace: Muse's workspace and user-installed programs run in its agent runtime cell, so a second process there is not a separate security domain. The supported integration places the signer on a separately administered backend and invokes its EVM finalizer as a Muse Sensitive Write. This is remote software signing, not TEE/MPC custody. See [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md).
+The `muse` profile uses the Muse Assistant custom skill in [muse-skill/agent-wallet-system/](muse-skill/agent-wallet-system/) with Bankr's documented Muse integration. Muse connects through Bankr CLI/Wallet API and keeps `BANKR_API_KEY` in Muse Secure Credentials Store. Bankr signup provisions an EVM and Solana wallet; the raw private key is not placed in Muse Library. Do not install `local-agent-mcp-server.js` or the legacy remote transaction-intent signer in Muse. See [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md).
 
 ## Optional Cloud Agent API
 
-The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. The transaction-intent handlers support policy-bound EVM transfer preparation and a separate Muse Sensitive Write finalizer. This is the supported Muse integration path: a separately deployed remote software signer, not a workspace daemon and not TEE/MPC custody.
+The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. The transaction-intent handlers support policy-bound EVM transfer preparation and a legacy software-signer finalizer for independent deployments. They are not the Muse skill's wallet provider.
 
 The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the legacy connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
 
@@ -111,11 +111,11 @@ See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
 
 ## Installation guides
 
-- [Muse Assistant custom-skill package](muse-skill/agent-wallet-system/) (instructions only; not a wallet connector or signer).
+- [Muse Assistant custom-skill package](muse-skill/agent-wallet-system/) (Bankr-backed wallet operations through the documented Muse integration).
 
 - [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
 - [Install the autonomous local-agent workspace wallet](docs/INSTALL-LOCAL-AGENT.md).
-- [Muse Cloud workspace and remote signer integration](docs/INSTALL-MUSE-WORKSPACE.md).
+- [Muse Cloud workspace and Bankr wallet integration](docs/INSTALL-MUSE-WORKSPACE.md).
 - [Remote software-signer deployment requirements](docs/INSTALL-MUSE-CLOUD.md). This is not a TEE/MPC implementation.
 
 ## Requirements
@@ -136,7 +136,7 @@ The generic CLI default encrypted store is portable across agent frameworks:
 ~/.agent-wallet-system/wallets.enc
 ~~~
 
-The local-agent MCP profile stores wallet files under the project-local `.agent-wallet-system/` directory. Muse's active signing store belongs on the separately administered signer backend, not inside the Muse runtime cell. An encrypted backup copy may be placed in `~/workspace/AGENT-WALLET-SYSTEM/` for visibility in Muse Library, but it is not the active signing store and must not include the store password. For the generic CLI, set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
+The local-agent MCP profile stores wallet files under the project-local `.agent-wallet-system/` directory. In Muse, the Bankr provider operates the active wallet and `BANKR_API_KEY` belongs in Muse Secure Credentials Store. This integration does not place a raw private key or active `wallets.enc` file in Muse Library. For the generic CLI, set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
 
 ~~~bash
 export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"

@@ -1,51 +1,90 @@
-# Muse Cloud workspace integration
+# Muse Assistant wallet integration
 
-This guide is for the Muse assistant at muse.ai and its dedicated cloud VM. It is not an installation guide for the local Muse Code CLI.
+This guide is for the Muse Assistant at muse.ai and its cloud VM. It is not an installation guide for the local Muse Code CLI.
 
-## Important runtime boundary
+## Supported Muse wallet path: Bankr
 
-Muse's Secure VM is a cloud computer, not the user's desktop. However, Muse's workspace, its agent harness, and the programs users install or run from that workspace are inside the same agent runtime cell. Muse's host-side security services (including credential storage, privileged connector workers, and Sentinel) run outside that cell and are managed by Muse.
+Use the Bankr integration documented specifically for Muse:
 
-Consequently, starting a second Node.js daemon in `~/workspace/AGENT-WALLET-SYSTEM/` does **not** make it a security-isolated signer. The agent runtime can interact with workspace files and user-installed programs. This repository does not provide a supported way to register a custom host-side `privsep` worker with Muse.
+- Muse setup guide: https://docs.bankr.bot/guides/connect-bankr-to-muse/
+- Bankr skill: https://bankr.bot/skill.md
+- Bankr API keys: https://bankr.bot/api-keys
+- Bankr CLI: https://docs.bankr.bot/cli/
+- Wallet API: https://docs.bankr.bot/wallet-api/overview/
 
-## Supported Muse architecture
+Bankr account signup provisions an EVM wallet address across its supported EVM networks and a Solana wallet. Muse uses Bankr's CLI and Wallet API for balances, transfers, and swaps. This is a provider-managed wallet integration; it is not the Agent Wallet System local keystore running in Muse.
 
-Use the remote transaction-intent connector:
+## Setup
 
-1. Deploy the Agent Wallet System signer backend on a separately administered VPS or private-cloud service. Keep its active encrypted wallet store, wallet-store password provider, policy, audit log, and durable transaction-intent store on that backend.
-2. Configure the backend with the persistent storage path and a server-side secret provider. The password must never be passed in an agent prompt, an API request, a command argument, or a Muse workspace file.
-3. Publish `openapi/muse-connector.yaml` as a Muse custom connector, replacing the example server URL with the backend's HTTPS URL.
-4. Store the opaque API bearer credential in Muse's Secure Credentials Store. Do not put it in the workspace, a skill file, a shell command, or a conversation.
-5. Have Muse prepare an EVM transfer intent, inspect and present the complete returned summary, then invoke the separate finalizer as a **Sensitive Write**. The finalizer must require Sentinel authorization for each invocation; never set it to Always allow.
-6. The remote backend revalidates the immutable transaction payload, expiry, and wallet policy before it signs and broadcasts. The user does not sign an EVM transaction with a browser wallet. Sentinel's Allow once / Deny is an action-authorization decision, not an EVM wallet signature.
+1. Create a dedicated Bankr account for Muse at https://bankr.bot. Do not reuse the user's primary wallet account.
+2. Create an API key at https://bankr.bot/api-keys.
+3. Configure permissions according to the actual use:
+   - Portfolio/read-only: enable only the necessary read access and keep Read-only enabled.
+   - Transfers/swaps: Wallet API must be enabled and Read-only must be disabled. Agent API is only needed for natural-language Bankr agent prompts; typed Wallet API CLI commands do not require it.
+   - Disable Token Launch access unless explicitly needed.
+   - Use a recipient allowlist where practical, a stable-IP allowlist where available, and a small test balance.
+4. Add the API key to Muse Secure Credentials Store as \`BANKR_API_KEY\`. Never paste it into chat or save it in a workspace file, skill file, CLI argument, or project configuration.
+5. Install the custom skill from \`muse-skill/agent-wallet-system/\` or its ZIP.
+6. Install Bankr CLI only if it is missing and the user has requested wallet setup:
 
-See [INSTALL-MUSE-CLOUD.md](INSTALL-MUSE-CLOUD.md) and [cloud-agent-integration.md](cloud-agent-integration.md).
+\`\`\`bash
+npm install -g @bankr/cli
+bankr --version
+bankr whoami
+bankr wallet portfolio --json
+\`\`\`
 
-## Muse Library folder
+The \`bankr whoami\` and portfolio checks must pass before reporting the wallet as connected. If the account or credential is missing, report exactly what the user needs to configure. Do not perform headless account login that accepts Bankr terms without the user's explicit authorization.
 
-The user may keep an encrypted backup copy in the visible workspace folder:
+## Supported wallet commands
 
-```text
-~/workspace/AGENT-WALLET-SYSTEM/
-└── wallets.enc
-```
+Read wallet info and portfolio:
 
-The file must remain an encrypted keystore. Never place a plaintext private key, mnemonic, wallet-store password, or backend API credential there. The backup copy is not the active signing store: the active store remains on the remote signer backend. This repository does not currently implement automatic backup synchronization between that backend and Muse Library.
+\`\`\`bash
+bankr whoami
+bankr wallet portfolio --json
+\`\`\`
 
-The Muse Library link uses the workspace file path, for example:
+Quote swaps first:
 
-```text
-https://muse.ai/library/files?file=%2Fworkspace%2FAGENT-WALLET-SYSTEM%2F
-```
+\`\`\`bash
+bankr wallet swap --from USDC --to ETH --amount 25 --chain base --quote-only
+\`\`\`
 
-## Security properties and limitations
+Only execute after presenting the exact quote and receiving explicit user confirmation:
 
-- The remote signer is a software signer. A VPS, HTTPS, file encryption, and a secret manager do not make it TEE or MPC custody.
-- Compromise of the signer host, its runtime identity, its password provider, or an authorized signer credential may permit signing within configured policy limits.
-- Apply explicit wallet allowlists, network allowlists, per-transaction caps, daily limits, recipient restrictions where suitable, persistent audit logs, and rate limits.
-- Keep low balances during testnet and initial production validation.
-- If the requirement is hardware-backed or threshold signing, integrate a verified provider-managed TEE/MPC system instead of describing this software signer as one.
+\`\`\`bash
+bankr wallet swap --from USDC --to ETH --amount 25 --chain base
+\`\`\`
 
-## Current implementation boundary
+Transfer tokens:
 
-The repository contains the framework-neutral transaction-intent handlers, policy-bound EVM callbacks, and the Muse OpenAPI contract. It is not a turnkey hosted service. Backend hosting, persistent intent storage, server-side password retrieval, owner/wallet configuration, HTTPS, and monitoring must be supplied by the deployment. The current transaction-intent execution adapter supports EVM native and ERC-20 transfers; other chain families and swap/bridge execution need separate cloud callbacks.
+\`\`\`bash
+bankr wallet transfer --to 0xRecipientAddress --amount 10 --token USDC --chain base
+bankr wallet transfer --to 0xRecipientAddress --amount 0.001 --native --chain base
+bankr wallet transfer --to SolanaRecipientAddress --amount 0.01 --native --chain solana
+\`\`\`
+
+Before every write, verify network, recipient, token/asset, exact amount, and available balance/fees. Present the full transaction summary and ask the user to confirm. Respect Sentinel approval prompts and provider key restrictions. Never blindly retry a transaction with an ambiguous broadcast outcome.
+
+## Important distinction: private key and Muse Library
+
+This Bankr-backed integration does **not** save the raw wallet private key or Agent Wallet System \`wallets.enc\` file in \`~/workspace/AGENT-WALLET-SYSTEM/\`. The wallet is provisioned and operated by Bankr. Muse Secure Credentials Store holds the Bankr API key; that API key is not the wallet private key.
+
+Muse Library may contain this skill, public wallet addresses, and non-secret project files. Do not claim the private key is stored, visible, or exportable there. If the user requires a self-managed encrypted keystore in the workspace, that is a different custody model and is not enabled by this Muse integration.
+
+## What is not the Muse integration
+
+- Do not install \`local-agent-mcp-server.js\` or run the Agent Wallet System private-key signer in Muse.
+- Do not use \`openapi/muse-connector.yaml\` as a workaround. It describes the legacy remote transaction-intent software signer and is not the provider integration used by this skill.
+- Do not disguise a local or remote stored-balance signer under another name to evade Muse's integration policy.
+
+The legacy remote software-signer implementation remains documented separately for independent deployments. It is not TEE/MPC custody and is not the supported Bankr-backed Muse skill path.
+
+## Source references
+
+- https://docs.bankr.bot/guides/connect-bankr-to-muse/
+- https://docs.bankr.bot/security/developer-api/
+- https://docs.bankr.bot/wallet-api/overview/
+- https://docs.bankr.bot/cli/
+- https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse

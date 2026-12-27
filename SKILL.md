@@ -90,9 +90,11 @@ For a trusted local agent, configure `local-agent-mcp-server.js` with `AGENT_WAL
 
 See `docs/INSTALL-LOCAL-AGENT.md` for setup.
 
-## Muse Cloud profile
+## Muse Assistant wallet integration
 
-Muse runs in a dedicated cloud VM, but the workspace and user-installed programs are inside Muse's agent runtime cell. Do not register `local-agent-mcp-server.js` or start a local signing daemon there; another process in the same cell is not an isolated signer. Use the remote transaction-intent connector in `openapi/muse-connector.yaml`. Its signer and encrypted active wallet store live on a separately administered backend. The finalizer is a Muse Sensitive Write and must require per-use Sentinel authorization. This is remote software signing, not TEE/MPC custody. An encrypted backup copy can be kept in the Muse Library workspace, but it is not the active signing store. See `docs/INSTALL-MUSE-WORKSPACE.md`.
+For Muse Assistant, use the Bankr-backed custom skill in `muse-skill/agent-wallet-system/` and Bankr's official Muse integration. Bankr provisions the wallet and operates signing through its Wallet API; Muse keeps the Bankr API key in Muse Secure Credentials Store. The raw Bankr private key is not available in the skill and is not stored in Muse Library.
+
+Do not register `local-agent-mcp-server.js`, run `wallet-cli.js` or `generate.js`, or use the legacy Agent Wallet System remote software-signer connector in Muse. A skill does not grant privileged signing access by itself. See `docs/INSTALL-MUSE-WORKSPACE.md` and the official guide at https://docs.bankr.bot/guides/connect-bankr-to-muse/.
 
 ## Cloud agent transaction intent and owner approval
 
