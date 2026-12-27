@@ -99,6 +99,16 @@ test('LI.FI token approval spender must be a published Diamond or Permit2Proxy',
   );
 });
 
+test('LI.FI and Uniswap refresh any pre-existing non-zero allowance', () => {
+  const lifi = require('../lifi');
+  assert.equal(lifi.shouldRefreshAllowance(0n), false);
+  assert.equal(lifi.shouldRefreshAllowance(1n), true);
+  assert.equal(lifi.shouldRefreshAllowance(1000n), true);
+  assert.equal(uniswap.shouldRefreshAllowance(0n), false);
+  assert.equal(uniswap.shouldRefreshAllowance(1n), true);
+  assert.equal(uniswap.shouldRefreshAllowance(1000n), true);
+});
+
 test('Uniswap approval cleanup is a no-op when the allowance is already zero', async () => {
   const result = await uniswap.revokeRouterAllowance({
     inputToken: { allowance: async () => 0n },
