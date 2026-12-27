@@ -39,6 +39,42 @@ test('Uniswap router must be explicitly trusted', () => {
   else process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = original;
 });
 
+test('LI.FI transaction target must match the published per-chain Diamond', () => {
+  const lifi = require('../lifi');
+  assert.equal(
+    lifi.assertTrustedLifiTarget('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
+    true
+  );
+  assert.equal(
+    lifi.assertTrustedLifiTarget('ethereum-sepolia', '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5'),
+    true
+  );
+  assert.throws(
+    () => lifi.assertTrustedLifiTarget('ethereum', '0x0000000000000000000000000000000000000001'),
+    /not the trusted Diamond/
+  );
+  assert.throws(
+    () => lifi.assertTrustedLifiTarget('avalanche-fuji', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
+    /no reviewed contract deployment/
+  );
+});
+
+test('LI.FI token approval spender must be a published Diamond or Permit2Proxy', () => {
+  const lifi = require('../lifi');
+  assert.equal(
+    lifi.assertTrustedApprovalSpender('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
+    true
+  );
+  assert.equal(
+    lifi.assertTrustedApprovalSpender('ethereum', '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c'),
+    true
+  );
+  assert.throws(
+    () => lifi.assertTrustedApprovalSpender('ethereum', '0x0000000000000000000000000000000000000001'),
+    /not a trusted spender/
+  );
+});
+
 test('Uniswap confirmation adapter passes prompt in the documented field', async () => {
   let received;
   await uniswap.confirm({
