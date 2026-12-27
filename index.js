@@ -8,6 +8,7 @@ module.exports = Object.freeze({
   createAgentAdapter: require('./agent-adapter').createAgentAdapter,
   createEvmIntentCallbacks: require('./agent-adapter').createEvmIntentCallbacks,
   createAgentApiHandler: require('./agent-api').createAgentApiHandler,
+  createRemoteApiHandler: require('./remote-api').createRemoteApiHandler,
   transactionIntents: require('./transaction-intents'),
   createAgentTransactionHandler: require('./transaction-api').createAgentTransactionHandler,
   createOwnerApprovalHandler: require('./transaction-api').createOwnerApprovalHandler,
