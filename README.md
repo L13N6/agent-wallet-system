@@ -17,7 +17,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
-- **Cloud Agent REST API**: Serverless-compatible, bearer-authenticated read-only HTTP API with an OpenAPI contract; state-changing cloud actions remain disabled pending transaction-bound asynchronous owner approval.
+- **Cloud Agent / Muse API**: OpenAPI operations for preparing EVM transfer intents and a separate Sensitive Write finalizer. The finalizer is intended to be classified by Muse as Sensitive Write so Sentinel requests Allow once or Deny on every invocation; the backend verifies the exact approved summary and wallet policy before signing and broadcasting.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
 ## Supported Networks

@@ -101,6 +101,8 @@ function publicIntent(intent) {
     summary: intent.summary,
     payloadHash: intent.payloadHash,
     policyHash: intent.policyHash || null,
+    summaryHash: intent.summaryHash || null,
+    approvalHash: intent.approvalHash || null,
     createdAt: intent.createdAt,
     expiresAt: intent.expiresAt,
     updatedAt: intent.updatedAt,
@@ -310,13 +312,18 @@ function createTransactionIntentService({
       throw error;
     }
     const now = Number(clock());
+    const payloadHash = digest(executionPayload);
+    const summaryHash = digest(summary);
+    const approvalHash = digest({ payloadHash, summaryHash });
     const intent = {
       intentId: idGenerator(),
       agentId,
       ownerId,
       status: 'awaiting_approval',
       requestHash,
-      payloadHash: digest(executionPayload),
+      payloadHash,
+      summaryHash,
+      approvalHash,
       policyHash: prepared.policyHash,
       approvalNonce: crypto.randomBytes(32).toString('base64url'),
       executionPayload,
@@ -352,8 +359,12 @@ function createTransactionIntentService({
 
   async function getForAgent(agentId, intentId) {
     validateIdentity(agentId, 'agentId');
-    const intent = await store.get(intentId);
+    let intent = await store.get(intentId);
     if (!intent || intent.agentId !== agentId) throw new IntentError(404, 'Transaction intent not found');
+    if (intent.status === 'awaiting_approval' && Number(intent.expiresAt) <= Number(clock())) {
+      intent = await transition(intent, 'awaiting_approval', 'expired');
+      await release(intent, 'expired');
+    }
     return publicIntent(intent);
   }
 
@@ -371,6 +382,8 @@ function createTransactionIntentService({
             decision: 'approve',
             intentId: intent.intentId,
             payloadHash: intent.payloadHash,
+            summaryHash: intent.summaryHash,
+            approvalHash: intent.approvalHash,
             policyHash: intent.policyHash,
             nonce: intent.approvalNonce,
             ownerId: intent.ownerId,
@@ -382,6 +395,8 @@ function createTransactionIntentService({
             decision: 'decline',
             intentId: intent.intentId,
             payloadHash: intent.payloadHash,
+            summaryHash: intent.summaryHash,
+            approvalHash: intent.approvalHash,
             policyHash: intent.policyHash,
             nonce: intent.approvalNonce,
             ownerId: intent.ownerId,
@@ -416,7 +431,7 @@ function createTransactionIntentService({
   async function completeDecision({ ownerIdentity, intentId, decision, approvalProof, approvalMethod, approvalEventId }) {
     if (ownerIdentity !== ownerId) throw new IntentError(403, 'Owner authentication required');
     if (!['approve', 'decline'].includes(decision)) throw new IntentError(400, 'Decision must be approve or decline');
-    if (!['wallet_signature', 'authenticated_chat'].includes(approvalMethod)) {
+    if (!['wallet_signature', 'authenticated_chat', 'muse_sentinel_sensitive_write'].includes(approvalMethod)) {
       throw new IntentError(403, 'A verified owner approval method is required');
     }
     if (approvalMethod === 'wallet_signature' &&
@@ -450,6 +465,8 @@ function createTransactionIntentService({
       decision,
       intentId: intent.intentId,
       payloadHash: intent.payloadHash,
+      summaryHash: intent.summaryHash,
+      approvalHash: intent.approvalHash,
       policyHash: intent.policyHash,
       nonce: intent.approvalNonce,
       ownerId: intent.ownerId,
@@ -548,6 +565,33 @@ function createTransactionIntentService({
     });
   }
 
+  async function executeSensitiveWrite({ agentId, intentId, approvedSummary }) {
+    validateIdentity(agentId, 'agentId');
+    if (!approvedSummary || typeof approvedSummary !== 'object' || Array.isArray(approvedSummary)) {
+      throw new IntentError(400, 'The exact prepared transaction summary is required');
+    }
+    assertNoSecretFields(approvedSummary);
+    const safeSummary = cloneJson(approvedSummary);
+    const intent = await store.get(intentId);
+    if (!intent || intent.agentId !== agentId || intent.ownerId !== ownerId) {
+      throw new IntentError(404, 'Transaction intent not found');
+    }
+    if (typeof intent.summaryHash !== 'string' || typeof intent.approvalHash !== 'string' ||
+        digest(intent.summary) !== intent.summaryHash ||
+        digest({ payloadHash: intent.payloadHash, summaryHash: intent.summaryHash }) !== intent.approvalHash) {
+      throw new IntentError(409, 'Prepared transaction summary integrity check failed');
+    }
+    if (digest(safeSummary) !== intent.summaryHash) {
+      throw new IntentError(409, 'Approved transaction details do not match the prepared intent; prepare a new intent');
+    }
+    return completeDecision({
+      ownerIdentity: ownerId,
+      intentId,
+      decision: 'approve',
+      approvalMethod: 'muse_sentinel_sensitive_write'
+    });
+  }
+
   async function decideFromConversationReply({ event }) {
     if (typeof authenticateConversationReply !== 'function') {
       throw new IntentError(503, 'Authenticated chat approval is not configured');
@@ -600,6 +644,7 @@ function createTransactionIntentService({
     getForAgent,
     getForOwner,
     decide,
+    executeSensitiveWrite,
     decideFromConversationReply
   });
 }

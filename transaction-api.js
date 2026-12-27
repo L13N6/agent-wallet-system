@@ -80,6 +80,20 @@ function createAgentTransactionHandler({ service, bearerToken, agentIdentity }) 
         const intent = await service.createIntent({ agentId: agentIdentity, request, idempotencyKey });
         return json(201, intent);
       }
+      const executeSensitive = /^\/v1\/transaction-intents\/([0-9a-f-]{36})\/execute$/.exec(path);
+      if (method === 'POST' && executeSensitive) {
+        const body = parseBody(event);
+        if (Object.keys(body).length !== 1 || !body.approvedSummary ||
+            typeof body.approvedSummary !== 'object' || Array.isArray(body.approvedSummary)) {
+          throw new IntentError(400, 'Only the exact approvedSummary object is accepted');
+        }
+        const result = await service.executeSensitiveWrite({
+          agentId: agentIdentity,
+          intentId: executeSensitive[1],
+          approvedSummary: body.approvedSummary
+        });
+        return json(result.status === 'execution_unknown' ? 202 : 200, result);
+      }
       const get = /^\/v1\/transaction-intents\/([0-9a-f-]{36})$/.exec(path);
       if (method === 'GET' && get) {
         if (event.body) throw new IntentError(400, 'GET request bodies are not accepted');

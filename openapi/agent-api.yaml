@@ -3,8 +3,9 @@ info:
   title: Agent Wallet System Cloud API
   version: 1.0.0
   description: >
-    A serverless-compatible API with separate credentials for read-only/agent
-    requests and owner approval. EVM transfer intents require owner approval.
+    A serverless-compatible API with separate credentials for agent requests
+    and owner approvals. Muse EVM transfers use a two-step intent and a separate
+    Sensitive Write finalizer, which must be approved for every invocation.
 servers:
   - url: /
 security:
@@ -132,7 +133,7 @@ paths:
   /v1/transaction-intents:
     post:
       operationId: createTransactionIntent
-      summary: Prepare a transaction intent and request owner approval
+      summary: Prepare an EVM transfer intent before its separate Sensitive Write approval
       security:
         - AgentBearerAuth: []
       parameters:
@@ -162,6 +163,89 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           description: Idempotency key conflict
+  /v1/transaction-intents/{intentId}/execute:
+    post:
+      operationId: executeSensitiveEvmTransfer
+      summary: Sensitive Write — sign and broadcast one prepared EVM transfer
+      description: >
+        CLASSIFICATION REQUESTED: SENSITIVE WRITE. Muse must request Allow once
+        or Deny for every invocation; this operation must never be configured
+        for Always allow. Invoke only after showing the exact approvedSummary
+        returned by createTransactionIntent, including wallet, network, chain ID,
+        sender, recipient, native asset or token contract, amount, maximum
+        estimated fee, and gas limit. This endpoint verifies that the summary is
+        identical to the prepared intent, revalidates policy, then signs and
+        broadcasts that exact transaction. A changed field rejects execution.
+        Denying in Muse must stop the tool call; no transaction is submitted.
+        The API credential must be stored in Muse Secure Credentials Store and
+        must not be exposed in chat or tool output.
+      security:
+        - AgentBearerAuth: []
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approvedSummary]
+              properties:
+                approvedSummary:
+                  type: object
+                  additionalProperties: false
+                  required: [operation, walletName, network, chainId, from, to, asset, amount, estimatedMaximumFee, gasLimit]
+                  properties:
+                    operation:
+                      type: string
+                      enum: [evm.transferNative, evm.transferToken]
+                    walletName:
+                      type: string
+                    network:
+                      type: string
+                    chainId:
+                      type: string
+                    from:
+                      type: string
+                    to:
+                      type: string
+                    asset:
+                      type: string
+                    amount:
+                      type: string
+                    estimatedMaximumFee:
+                      type: string
+                    gasLimit:
+                      type: string
+                    tokenAddress:
+                      type: string
+                    tokenSymbol:
+                      type: string
+      responses:
+        '200':
+          description: Transfer submitted to the selected EVM network
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '202':
+          description: Broadcast outcome unknown; reconcile chain status before retrying
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Wallet policy blocked the transfer
+        '409':
+          description: Prepared transaction details changed or intent already decided
+        '410':
+          description: Prepared intent expired
   /v1/transaction-intents/{intentId}:
     get:
       operationId: getTransactionIntent

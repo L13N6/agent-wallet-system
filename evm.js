@@ -270,7 +270,7 @@ async function prepareTransferIntent(request, password, options = {}) {
     return {
       policyEnforced: true, policyHash: policy.policyHash, executionPayload,
       summary: {
-        operation, network, chainId: config.chainId.toString(), from: executionPayload.from,
+        operation, walletName: request.walletName, network, chainId: config.chainId.toString(), from: executionPayload.from,
         to: recipient, asset: config.symbol, amount: request.amount,
         estimatedMaximumFee: ethers.formatEther(estimatedFee) + ' ' + config.symbol,
         gasLimit: gasLimit.toString()
@@ -318,7 +318,7 @@ async function prepareTransferIntent(request, password, options = {}) {
   return {
     policyEnforced: true, policyHash: policy.policyHash, executionPayload,
     summary: {
-      operation, network, chainId: config.chainId.toString(), from: executionPayload.from,
+      operation, walletName: request.walletName, network, chainId: config.chainId.toString(), from: executionPayload.from,
       to: recipient, tokenAddress, tokenSymbol: executionPayload.tokenSymbol,
       amount: request.amount,
       estimatedMaximumFee: ethers.formatEther(estimatedFee) + ' ' + config.symbol,

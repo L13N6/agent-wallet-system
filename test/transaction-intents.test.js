@@ -27,7 +27,12 @@ function fixture(overrides = {}) {
   const store = suppliedStore || createMemoryIntentStore();
   const callbacks = {
     prepare: async ({ request }) => ({
-      summary: { operation: request.operation, network: request.network, to: request.to, amount: request.amount, asset: 'ETH', estimatedFee: '0.00002' },
+      summary: {
+        operation: request.operation, walletName: request.walletName, network: request.network,
+        chainId: '11155111', from: '0x0000000000000000000000000000000000000001',
+        to: request.to, asset: 'ETH', amount: request.amount,
+        estimatedMaximumFee: '0.00002 ETH', gasLimit: '25200'
+      },
       executionPayload: { walletName: request.walletName, network: request.network, to: request.to, wei: '10000000000000000', gasLimit: '21000' },
       policyHash: digest({ version: 1, default: { maxPerTransaction: { ETH: '1' } } }),
       policyEnforced: true
@@ -494,4 +499,93 @@ test('conversation route fails closed when no platform authenticator is configur
   });
   assert.equal(response.statusCode, 503);
   assert.equal(events.some(([name]) => name === 'execute'), false);
+});
+
+
+test('Sentinel Sensitive Write executes only the exact prepared summary and revalidates policy', async () => {
+  const { service, events, store } = fixture();
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000024'
+  });
+  const current = await service.getForAgent(AGENT, intent.intentId);
+  const result = await service.executeSensitiveWrite({
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: current.summary
+  });
+  assert.equal(result.status, 'submitted');
+  assert.equal(result.approvalMethod, 'muse_sentinel_sensitive_write');
+  assert.equal(events.filter(([name]) => name === 'execute').length, 1);
+  assert.equal((await store.get(intent.intentId)).approvalMethod, 'muse_sentinel_sensitive_write');
+});
+
+test('Sentinel Sensitive Write rejects changed transaction summary fields', async () => {
+  const { service, events, store } = fixture();
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000025'
+  });
+  const current = await service.getForAgent(AGENT, intent.intentId);
+  const changed = { ...current.summary, to: '0x0000000000000000000000000000000000000009' };
+  await assert.rejects(() => service.executeSensitiveWrite({
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: changed
+  }), { statusCode: 409 });
+  assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+});
+
+test('Sensitive Write HTTP route requires agent bearer auth and rejects changed summary', async () => {
+  const { service, events } = fixture();
+  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000026'
+  });
+  const current = await service.getForAgent(AGENT, intent.intentId);
+  const path = '/v1/transaction-intents/' + intent.intentId + '/execute';
+  const baseEvent = {
+    requestContext: { http: { method: 'POST' } }, rawPath: path,
+    body: JSON.stringify({ approvedSummary: current.summary })
+  };
+  const denied = await handler(baseEvent);
+  assert.equal(denied.statusCode, 401);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
+  const modified = await handler({
+    ...baseEvent, headers: { authorization: 'Bearer ' + TOKEN },
+    body: JSON.stringify({ approvedSummary: { ...current.summary, amount: '0.02' } })
+  });
+  assert.equal(modified.statusCode, 409);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
+  const executed = await handler({
+    ...baseEvent, headers: { authorization: 'Bearer ' + TOKEN }
+  });
+  assert.equal(executed.statusCode, 200);
+  assert.equal(JSON.parse(executed.body).data.status, 'submitted');
+  assert.equal(events.filter(([name]) => name === 'execute').length, 1);
+});
+
+test('Sentinel Sensitive Write rejects a tampered stored summary even when caller mirrors it', async () => {
+  const { service, store, events } = fixture();
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000027'
+  });
+  const record = await store.get(intent.intentId);
+  record.summary.to = '0x0000000000000000000000000000000000000009';
+  await store.transition(intent.intentId, 'awaiting_approval', record);
+  await assert.rejects(() => service.executeSensitiveWrite({
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: record.summary
+  }), { statusCode: 409 });
+  assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+});
+
+test('expired intent becomes terminal and releases its reservation when agent checks status', async () => {
+  let now = 1_800_000_000_000;
+  const { service, store, events } = fixture({ clock: () => now });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000028'
+  });
+  now += 5 * 60_000 + 1;
+  const status = await service.getForAgent(AGENT, intent.intentId);
+  assert.equal(status.status, 'expired');
+  assert.equal((await store.get(intent.intentId)).status, 'expired');
+  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'expired'));
 });
