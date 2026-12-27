@@ -25,6 +25,23 @@ test('policy enforces recipient allowlists', async () => {
   await guard.assertTransferAllowed({ walletName: 'w1', network: 'base', asset: 'ETH', amount: '0.1', to: '0x0000000000000000000000000000000000000002' });
 });
 
+test('recipient allowlists preserve case for Solana and Bitcoin base58 addresses', async () => {
+  const allowed = 'AbCdEfGhijkLMNop';
+  const caseVariant = 'aBcDeFgHiJKlMNoP';
+  guard.writePolicy({ version: 1, default: { requireRecipientWhitelist: true, allowedRecipients: [allowed] } });
+  await guard.assertTransferAllowed({ walletName: 'w1', network: 'solana-mainnet', asset: 'SOL', amount: '0.1', to: allowed });
+  await assert.rejects(
+    () => guard.assertTransferAllowed({ walletName: 'w1', network: 'solana-mainnet', asset: 'SOL', amount: '0.1', to: caseVariant }),
+    /allowlist/
+  );
+});
+
+test('audit log reader does not silently truncate history at 5000 records', () => {
+  const lines = Array.from({ length: 5005 }, (_, index) => JSON.stringify({ at: new Date().toISOString(), index }));
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, lines.join('\n') + '\n', { mode: 0o600 });
+  assert.equal(guard.readAuditLog().length, 5005);
+});
+
 test('audit log excludes secret fields', () => {
   try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
   const event = guard.recordAudit({ type: 'transfer.broadcast', walletName: 'w1', network: 'base', asset: 'ETH', amount: '0.1', to: '0x1', txHash: '0xabc', privateKey: 'must-not-persist' });
