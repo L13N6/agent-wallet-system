@@ -2,7 +2,7 @@
 
 ## Status
 
-The repository includes three separate serverless-compatible handlers: the read-only API, a cloud-agent transaction-intent API, and an owner-approval API. EVM native-asset and ERC-20 transfers now have policy-bound prepare/execute callbacks. This is application code for serverless runtimes, not a deploy-ready cloud stack. Local agents continue to use createAgentAdapter() directly.
+The repository includes separate serverless-compatible handlers for the read-only API, cloud-agent transaction intents, cryptographic owner approval, and authenticated conversation replies. EVM native-asset and ERC-20 transfers now have policy-bound prepare/execute callbacks. This is application code for serverless runtimes, not a deploy-ready cloud stack. Local agents continue to use createAgentAdapter() directly.
 
 The read-only handler remains GET-only. State-changing requests must use the separate transaction-intent handler and owner-approval handler. They bind the owner decision to the exact prepared payload hash, policy hash, one-time nonce, owner identity, decision and expiry. Cloud EVM transfers fail closed when the wallet policy file is missing or changes after approval.
 
@@ -69,10 +69,16 @@ The agent handler accepts only:
 
 The owner-review response includes separate approve and decline messages with the same payload hash, owner identity, one-time nonce and expiry; only the decision differs. The external owner portal must sign the selected exact message with a supported owner credential.
 
-The owner handler accepts only:
+The cryptographic owner handler accepts only:
 - GET /v1/owner/transaction-intents/{intentId} to retrieve exact owner-review details.
 - POST /v1/owner/transaction-intents/{intentId}/approve with an approvalProof.
 - POST /v1/owner/transaction-intents/{intentId}/decline with an approvalProof.
+
+For a chat-first flow, createConversationReplyHandler() accepts POST /v1/owner/conversation-replies. It receives the original provider event; it does not accept a plain ownerId, intentId, and reply object as proof of identity. Configure authenticateConversationReply on createTransactionIntentService() to verify the platform webhook signature or trusted session assertion, enforce event freshness and replay checks, resolve the authenticated platform actor to the configured wallet ownerId, and map the reply to the exact outstanding approval prompt and intent. The callback must return ownerId, intentId, reply, and eventId only after those checks pass. Store the intent-to-prompt mapping when the cloud agent sends the approval request, and require the incoming message to belong to that prompt or its authenticated conversation thread. Never infer owner identity from user-editable message fields.
+
+The chat handler accepts only explicit replies: approve, approved, yes, ya, iya, setuju, ok, okay, oke, lanjut, lanjutkan, or decline, declined, reject, no, tidak, nggak, enggak, batal, cancel. A reply such as maybe, not sure, or yes-but-change-the-amount is ambiguous: the API returns 202, leaves the intent awaiting_approval, and does not sign or broadcast. Changed transaction details require a new intent and a fresh approval prompt. A verified decline changes the intent to declined, releases its reservation, and never invokes execute(). An affirmative reply records approvalMethod=authenticated_chat and then uses the same expiry, payload-hash, policy-revalidation, one-time transition, execution, and unknown-broadcast safeguards as a wallet-signature approval.
+
+This chat path treats a strongly authenticated platform account/session, mapped by trusted backend code to the wallet owner, as the approval credential. It does not perform an EIP-191 personal_sign challenge. Deployments that require a wallet signature must continue to use the approve or decline routes with the existing EIP-191 verifier. If the chat platform cannot provide a cryptographically verifiable event or trusted authenticated actor identity, do not enable the conversation handler; use the owner-signature path instead.
 
 The owner handler requires an authenticateOwner(event) integration. This callback must validate a real owner session/JWT/WebAuthn session using a trusted identity provider and return the verified ownerId. The ownerId is never accepted from the request body or agent credential. A separate verifyApproval callback must cryptographically verify the proof over the exact approval message: decision, intent ID, payload hash, policy hash, one-time nonce, owner ID and expiration. Do not implement either callback as a constant allow/true.
 
@@ -188,4 +194,4 @@ Any execution error without an explicit `broadcastAttempted: false` marker is tr
 
 ## Current limitations and next milestone
 
-The repository does not yet ship an AWS SAM/CloudFormation deployment, automated DynamoDB table provisioning, an owner approval web portal, API Gateway authorizers, distributed rate limiting, tenant isolation, or production receipt reconciliation. EFS is a reference option for the existing file-backed wallet/policy/audit data, not a claim that the wallet store has been validated for multi-tenant production concurrency. The DynamoDB intent table stores transaction-intent state only; it does not replace the encrypted wallet store or policy/audit files.
+The repository does not yet ship an AWS SAM/CloudFormation deployment, automated DynamoDB table provisioning, a platform-specific Muse/chat adapter, an owner approval web portal, API Gateway authorizers, distributed rate limiting, tenant isolation, or production receipt reconciliation. EFS is a reference option for the existing file-backed wallet/policy/audit data, not a claim that the wallet store has been validated for multi-tenant production concurrency. The DynamoDB intent table stores transaction-intent state only; it does not replace the encrypted wallet store or policy/audit files.

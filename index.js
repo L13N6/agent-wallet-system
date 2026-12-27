@@ -11,6 +11,7 @@ module.exports = Object.freeze({
   transactionIntents: require('./transaction-intents'),
   createAgentTransactionHandler: require('./transaction-api').createAgentTransactionHandler,
   createOwnerApprovalHandler: require('./transaction-api').createOwnerApprovalHandler,
+  createConversationReplyHandler: require('./transaction-api').createConversationReplyHandler,
   sui: require('./sui'),
   bitcoin: require('./bitcoin'),
   lifi: require('./lifi'),

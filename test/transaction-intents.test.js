@@ -11,7 +11,8 @@ const {
 } = require('../transaction-intents');
 const {
   createAgentTransactionHandler,
-  createOwnerApprovalHandler
+  createOwnerApprovalHandler,
+  createConversationReplyHandler
 } = require('../transaction-api');
 
 const OWNER = 'wallet-owner-1';
@@ -342,4 +343,155 @@ test('storage failure after executor returns a transaction is marked unknown and
   }), { statusCode: 202 });
   assert.equal((await store.get(intent.intentId)).status, 'execution_unknown');
   assert.equal(events.some(([name]) => name === 'release'), false);
+});
+
+
+test('authenticated chat yes executes the exact prepared intent only after platform identity verification', async () => {
+  const { service, events, store } = fixture({
+    authenticateConversationReply: async (event) => {
+      if (event.headers?.['x-platform-signature'] !== 'valid-test-signature') {
+        throw new Error('Invalid platform signature');
+      }
+      const message = JSON.parse(event.body);
+      if (message.platformUser !== 'verified-owner-account') throw new Error('Unknown platform user');
+      return {
+        ownerId: OWNER,
+        intentId: message.intentId,
+        reply: message.text,
+        eventId: message.eventId
+      };
+    }
+  });
+  const handler = createConversationReplyHandler({ service });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000020'
+  });
+  const body = JSON.stringify({
+    platformUser: 'verified-owner-account',
+    intentId: intent.intentId,
+    text: 'yes',
+    eventId: 'chat-event-0001'
+  });
+  const invalid = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    headers: { 'x-platform-signature': 'invalid' },
+    body
+  });
+  assert.equal(invalid.statusCode, 401);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
+  const accepted = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    headers: { 'x-platform-signature': 'valid-test-signature' },
+    body
+  });
+  assert.equal(accepted.statusCode, 200);
+  const result = JSON.parse(accepted.body).data;
+  assert.equal(result.status, 'submitted');
+  assert.equal(result.approvalMethod, 'authenticated_chat');
+  assert.equal((await store.get(intent.intentId)).approvalEventId, 'chat-event-0001');
+  assert.equal(events.filter(([name]) => name === 'execute').length, 1);
+});
+
+test('authenticated chat decline never invokes the executor and releases the reservation', async () => {
+  const { service, events } = fixture({
+    authenticateConversationReply: async (event) => ({
+      ownerId: OWNER,
+      intentId: JSON.parse(event.body).intentId,
+      reply: 'tidak',
+      eventId: 'chat-event-decline-1'
+    })
+  });
+  const handler = createConversationReplyHandler({ service });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000021'
+  });
+  const response = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    headers: { 'x-platform-signature': 'verified-by-test-adapter' },
+    body: JSON.stringify({ intentId: intent.intentId })
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(JSON.parse(response.body).data.status, 'declined');
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'owner-declined'));
+});
+
+test('ambiguous chat replies leave the intent pending and do not execute', async () => {
+  let reply = 'maybe, perhaps';
+  let eventNumber = 0;
+  const { service, events, store } = fixture({
+    authenticateConversationReply: async (event) => ({
+      ownerId: OWNER,
+      intentId: JSON.parse(event.body).intentId,
+      reply,
+      eventId: 'chat-event-ambiguous-' + (++eventNumber)
+    })
+  });
+  const handler = createConversationReplyHandler({ service });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000022'
+  });
+  const invoke = () => handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    body: JSON.stringify({ intentId: intent.intentId })
+  });
+  const unclear = await invoke();
+  assert.equal(unclear.statusCode, 202);
+  assert.equal(JSON.parse(unclear.body).data.replyStatus, 'unclear');
+  assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
+  reply = 'ya';
+  const accepted = await invoke();
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(JSON.parse(accepted.body).data.status, 'submitted');
+  assert.equal(events.filter(([name]) => name === 'execute').length, 1);
+});
+
+test('conversation reply from a non-owner account or for an unknown intent is rejected', async () => {
+  const { service, events } = fixture({
+    authenticateConversationReply: async (event) => JSON.parse(event.body)
+  });
+  const handler = createConversationReplyHandler({ service });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000023'
+  });
+  const wrongOwner = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    body: JSON.stringify({
+      ownerId: 'some-other-owner', intentId: intent.intentId,
+      reply: 'yes', eventId: 'chat-event-other-owner'
+    })
+  });
+  assert.equal(wrongOwner.statusCode, 403);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
+  const wrongIntent = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    body: JSON.stringify({
+      ownerId: OWNER, intentId: '22222222-2222-4222-8222-222222222222',
+      reply: 'yes', eventId: 'chat-event-wrong-intent'
+    })
+  });
+  assert.equal(wrongIntent.statusCode, 404);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+});
+
+test('conversation route fails closed when no platform authenticator is configured', async () => {
+  const { service, events } = fixture();
+  const handler = createConversationReplyHandler({ service });
+  const response = await handler({
+    requestContext: { http: { method: 'POST' } },
+    rawPath: '/v1/owner/conversation-replies',
+    body: JSON.stringify({ reply: 'yes' })
+  });
+  assert.equal(response.statusCode, 503);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
 });

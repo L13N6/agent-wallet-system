@@ -82,6 +82,18 @@ function createEvmApprovalVerifier({ resolveOwnerAddress }) {
   };
 }
 
+function parseConversationDecision(reply) {
+  if (typeof reply !== 'string' || reply.length === 0 || reply.length > 256) return null;
+  const normalized = reply.toLowerCase().trim()
+    .replace(/^[\s"'\x60.,!?;:]+|[\s"'\x60.,!?;:]+$/g, '')
+    .replace(/\s+/g, ' ');
+  const approvals = new Set(['approve', 'approved', 'yes', 'ya', 'iya', 'setuju', 'ok', 'okay', 'oke', 'lanjut', 'lanjutkan']);
+  const declines = new Set(['decline', 'declined', 'reject', 'no', 'tidak', 'nggak', 'enggak', 'batal', 'cancel']);
+  if (approvals.has(normalized)) return 'approve';
+  if (declines.has(normalized)) return 'decline';
+  return null;
+}
+
 function publicIntent(intent) {
   return {
     intentId: intent.intentId,
@@ -93,6 +105,8 @@ function publicIntent(intent) {
     expiresAt: intent.expiresAt,
     updatedAt: intent.updatedAt,
     transaction: intent.transactionResult || null,
+    approvalMethod: intent.approvalMethod || null,
+    decidedAt: intent.decidedAt || null,
     failure: intent.failure || null
   };
 }
@@ -240,6 +254,7 @@ function createTransactionIntentService({
   verifyApproval,
   revalidatePolicy,
   releaseReservations,
+  authenticateConversationReply,
   clock = Date.now,
   idGenerator = crypto.randomUUID,
   ttlMs = 5 * 60_000
@@ -250,6 +265,9 @@ function createTransactionIntentService({
   validateIdentity(ownerId, 'ownerId');
   for (const [name, fn] of Object.entries({ prepare, execute, verifyApproval, revalidatePolicy, releaseReservations })) {
     if (typeof fn !== 'function') throw new TypeError(name + ' callback is required');
+  }
+  if (authenticateConversationReply !== undefined && typeof authenticateConversationReply !== 'function') {
+    throw new TypeError('authenticateConversationReply must be a function when provided');
   }
   if (!Number.isInteger(ttlMs) || ttlMs < INTENT_TTL_MIN_MS || ttlMs > INTENT_TTL_MAX_MS) {
     throw new TypeError('ttlMs must be between 60 seconds and 15 minutes');
@@ -395,11 +413,19 @@ function createTransactionIntentService({
     });
   }
 
-  async function decide({ ownerIdentity, intentId, decision, approvalProof }) {
+  async function completeDecision({ ownerIdentity, intentId, decision, approvalProof, approvalMethod, approvalEventId }) {
     if (ownerIdentity !== ownerId) throw new IntentError(403, 'Owner authentication required');
     if (!['approve', 'decline'].includes(decision)) throw new IntentError(400, 'Decision must be approve or decline');
-    if (typeof approvalProof !== 'string' || approvalProof.length < 16 || approvalProof.length > 4096) {
+    if (!['wallet_signature', 'authenticated_chat'].includes(approvalMethod)) {
+      throw new IntentError(403, 'A verified owner approval method is required');
+    }
+    if (approvalMethod === 'wallet_signature' &&
+        (typeof approvalProof !== 'string' || approvalProof.length < 16 || approvalProof.length > 4096)) {
       throw new IntentError(400, 'A valid owner approval proof is required');
+    }
+    if (approvalMethod === 'authenticated_chat' &&
+        (typeof approvalEventId !== 'string' || approvalEventId.length < 1 || approvalEventId.length > 256)) {
+      throw new IntentError(403, 'A verified conversation event ID is required');
     }
     let intent = await store.get(intentId);
     if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
@@ -429,16 +455,26 @@ function createTransactionIntentService({
       ownerId: intent.ownerId,
       expiresAt: intent.expiresAt
     };
-    const verified = await verifyApproval({ ownerIdentity, approvalMessage, approvalProof });
-    if (verified !== true) throw new IntentError(403, 'Owner approval proof is invalid');
+    if (approvalMethod === 'wallet_signature') {
+      const verified = await verifyApproval({ ownerIdentity, approvalMessage, approvalProof });
+      if (verified !== true) throw new IntentError(403, 'Owner approval proof is invalid');
+    }
 
     if (decision === 'decline') {
-      intent = await transition(intent, 'awaiting_approval', 'declined', { decidedAt: new Date(now).toISOString() });
+      intent = await transition(intent, 'awaiting_approval', 'declined', {
+        decidedAt: new Date(now).toISOString(),
+        approvalMethod,
+        ...(approvalEventId ? { approvalEventId } : {})
+      });
       await release(intent, 'owner-declined');
       return publicIntent(intent);
     }
 
-    intent = await transition(intent, 'awaiting_approval', 'approved', { decidedAt: new Date(now).toISOString() });
+    intent = await transition(intent, 'awaiting_approval', 'approved', {
+      decidedAt: new Date(now).toISOString(),
+      approvalMethod,
+      ...(approvalEventId ? { approvalEventId } : {})
+    });
     let policyValid = false;
     try {
       policyValid = await revalidatePolicy({
@@ -468,7 +504,7 @@ function createTransactionIntentService({
         intentId: intent.intentId,
         executionPayload: intent.executionPayload,
         payloadHash: intent.payloadHash,
-        ownerApproval: approvalMessage
+        ownerApproval: { ...approvalMessage, approvalMethod }
       });
       executionReturned = true;
       try {
@@ -506,11 +542,65 @@ function createTransactionIntentService({
     }
   }
 
+  async function decide({ ownerIdentity, intentId, decision, approvalProof }) {
+    return completeDecision({
+      ownerIdentity, intentId, decision, approvalProof, approvalMethod: 'wallet_signature'
+    });
+  }
+
+  async function decideFromConversationReply({ event }) {
+    if (typeof authenticateConversationReply !== 'function') {
+      throw new IntentError(503, 'Authenticated chat approval is not configured');
+    }
+    let context;
+    try {
+      context = await authenticateConversationReply(event);
+    } catch (_) {
+      throw new IntentError(401, 'Authenticated conversation reply required');
+    }
+    if (!context || typeof context !== 'object' || Array.isArray(context) ||
+        typeof context.ownerId !== 'string' || typeof context.intentId !== 'string' ||
+        typeof context.eventId !== 'string' || context.eventId.length < 1 ||
+        context.eventId.length > 256 || typeof context.reply !== 'string' ||
+        context.reply.length < 1 || context.reply.length > 256) {
+      throw new IntentError(401, 'Authenticated conversation reply required');
+    }
+    if (context.ownerId !== ownerId) throw new IntentError(403, 'Conversation actor is not the wallet owner');
+
+    const intentId = context.intentId;
+    const decision = parseConversationDecision(context.reply);
+    if (!decision) {
+      let intent = await store.get(intentId);
+      if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
+      if (intent.status !== 'awaiting_approval') throw new IntentError(409, 'Transaction intent is not awaiting approval');
+      const now = Number(clock());
+      if (Number(intent.expiresAt) <= now) {
+        intent = await transition(intent, 'awaiting_approval', 'expired');
+        await release(intent, 'expired');
+        throw new IntentError(410, 'Transaction intent expired; nothing was signed or broadcast');
+      }
+      return {
+        ...publicIntent(intent),
+        replyStatus: 'unclear',
+        message: 'No action taken. Reply exactly: approve, yes, ya, setuju — or decline, no, tidak, batal.'
+      };
+    }
+
+    return completeDecision({
+      ownerIdentity: context.ownerId,
+      intentId,
+      decision,
+      approvalMethod: 'authenticated_chat',
+      approvalEventId: context.eventId
+    });
+  }
+
   return Object.freeze({
     createIntent,
     getForAgent,
     getForOwner,
-    decide
+    decide,
+    decideFromConversationReply
   });
 }
 
@@ -523,5 +613,6 @@ module.exports = {
   createDynamoDbIntentStore,
   createTransactionIntentService,
   publicIntent,
-  createEvmApprovalVerifier
+  createEvmApprovalVerifier,
+  parseConversationDecision
 };

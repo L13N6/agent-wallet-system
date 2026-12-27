@@ -246,6 +246,47 @@ paths:
           description: Approval proof or policy validation failed
         '409':
           description: Intent already decided or executed
+  /v1/owner/conversation-replies:
+    post:
+      operationId: submitAuthenticatedConversationReply
+      summary: Apply an explicit owner reply from an authenticated chat platform
+      description: >
+        Receives the original platform event. The backend adapter verifies the
+        platform signature or trusted session, resolves the actor to the wallet
+        owner, and binds the reply to its exact pending intent. Agent bearer
+        credentials and owner IDs supplied by the message are not accepted.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Raw provider-specific authenticated event envelope
+              additionalProperties: true
+      responses:
+        '200':
+          description: Intent declined or transaction submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '202':
+          description: Reply was ambiguous; intent remains pending with no execution
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Authenticated actor is not the configured wallet owner
+        '409':
+          description: Intent is no longer awaiting approval
+        '410':
+          description: Intent expired; no transaction was signed or broadcast
   /v1/owner/transaction-intents/{intentId}/decline:
     post:
       operationId: declineTransactionIntent

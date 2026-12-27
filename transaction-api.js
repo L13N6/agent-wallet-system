@@ -93,6 +93,28 @@ function createAgentTransactionHandler({ service, bearerToken, agentIdentity }) 
   };
 }
 
+function createConversationReplyHandler({ service }) {
+  if (!service || typeof service.decideFromConversationReply !== 'function') {
+    throw new TypeError('A transaction intent service with authenticated conversation support is required');
+  }
+
+  return async function conversationReplyHandler(event = {}) {
+    if (methodOf(event) !== 'POST' || pathOf(event) !== '/v1/owner/conversation-replies') {
+      return json(404, { error: 'Resource not found' });
+    }
+    if (typeof event.body !== 'string' || event.body.length === 0 ||
+        Buffer.byteLength(event.body, 'utf8') > 16_384) {
+      return json(400, { error: 'A raw authenticated platform event is required and must be at most 16 KiB' });
+    }
+    try {
+      const result = await service.decideFromConversationReply({ event });
+      return json(result.replyStatus === 'unclear' ? 202 : 200, result);
+    } catch (error) {
+      return errorJson(error);
+    }
+  };
+}
+
 function createOwnerApprovalHandler({ service, authenticateOwner }) {
   if (!service || typeof service.decide !== 'function' || typeof service.getForOwner !== 'function') {
     throw new TypeError('A transaction intent service is required');
@@ -140,4 +162,4 @@ function createOwnerApprovalHandler({ service, authenticateOwner }) {
   };
 }
 
-module.exports = { createAgentTransactionHandler, createOwnerApprovalHandler };
+module.exports = { createAgentTransactionHandler, createOwnerApprovalHandler, createConversationReplyHandler };
