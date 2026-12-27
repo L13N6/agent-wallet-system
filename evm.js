@@ -319,7 +319,7 @@ async function prepareTransferIntent(request, password, options = {}) {
     policyEnforced: true, policyHash: policy.policyHash, executionPayload,
     summary: {
       operation, walletName: request.walletName, network, chainId: config.chainId.toString(), from: executionPayload.from,
-      to: recipient, tokenAddress, tokenSymbol: executionPayload.tokenSymbol,
+      to: recipient, asset: policyAsset, tokenAddress, tokenSymbol: executionPayload.tokenSymbol,
       amount: request.amount,
       estimatedMaximumFee: ethers.formatEther(estimatedFee) + ' ' + config.symbol,
       gasLimit: gasLimit.toString()
