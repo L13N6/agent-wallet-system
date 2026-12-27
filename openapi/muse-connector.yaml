@@ -55,9 +55,12 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Wallet policy did not permit preparation.
+          $ref: '#/components/responses/Forbidden'
         '409':
-          description: Idempotency key was already used for a different request.
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/transaction-intents/{intentId}:
     get:
       operationId: getTransactionIntent
@@ -78,7 +81,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          description: Intent not found for this connector identity.
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/transaction-intents/{intentId}/execute:
     post:
       operationId: executeSensitiveEvmTransfer
@@ -136,13 +142,18 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Wallet policy blocked the transfer.
+          $ref: '#/components/responses/Forbidden'
         '409':
-          description: Summary changed, approval already consumed, or intent already decided.
+          $ref: '#/components/responses/Conflict'
         '404':
           $ref: '#/components/responses/NotFound'
         '410':
-          description: Intent expired; no signing or broadcast occurred.
+          $ref: '#/components/responses/Gone'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
 components:
   securitySchemes:
     AgentBearerAuth:
@@ -183,8 +194,7 @@ components:
         network:
           type: string
           enum: [ethereum, ethereum-sepolia, avalanche, avalanche-fuji, xlayer, xlayer-testnet, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia]
-          description: Lower-case EVM network identifier supported by the current EVM adapter.
-          description: Explicit supported EVM network identifier, e.g. ethereum-sepolia. The wallet name must be allowlisted by the remote signer.
+          description: Explicit supported lower-case EVM network identifier, e.g. ethereum-sepolia. The wallet name must be allowlisted by the remote signer.
         to:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
@@ -337,22 +347,53 @@ components:
           properties:
             error:
               type: string
-    responses:
-      Unauthorized:
-        description: Missing or invalid bearer token.
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ErrorResponse'
-      BadRequest:
-        description: Invalid request parameters or body.
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ErrorResponse'
-      NotFound:
-        description: Transaction intent was not found.
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ErrorResponse'
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Invalid request parameters or body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Transaction intent was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Forbidden:
+      description: Wallet policy rejected the requested operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Idempotency or transaction intent state conflict.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Gone:
+      description: Transaction intent expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Unexpected transaction API error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadGateway:
+      description: Execution provider returned an upstream error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

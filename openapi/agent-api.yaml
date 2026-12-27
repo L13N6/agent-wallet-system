@@ -218,7 +218,7 @@ paths:
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '409':
-          description: Idempotency key conflict
+          $ref: '#/components/responses/TransactionConflict'
         '403':
           $ref: '#/components/responses/TransactionForbidden'
         '500':
@@ -306,11 +306,11 @@ paths:
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '403':
-          description: Wallet policy blocked the transfer
+          $ref: '#/components/responses/TransactionForbidden'
         '409':
-          description: Prepared transaction details changed or intent already decided
+          $ref: '#/components/responses/TransactionConflict'
         '410':
-          description: Prepared intent expired
+          $ref: '#/components/responses/TransactionGone'
         '404':
           $ref: '#/components/responses/TransactionNotFound'
         '500':
@@ -341,7 +341,7 @@ paths:
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '404':
-          description: Intent not found
+          $ref: '#/components/responses/TransactionNotFound'
         '500':
           $ref: '#/components/responses/TransactionInternalError'
 
@@ -407,9 +407,9 @@ paths:
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '403':
-          description: Approval proof or policy validation failed
+          $ref: '#/components/responses/TransactionForbidden'
         '409':
-          description: Intent already decided or executed
+          $ref: '#/components/responses/TransactionConflict'
         '404':
           $ref: '#/components/responses/TransactionNotFound'
         '410':
@@ -455,11 +455,11 @@ paths:
         '401':
           $ref: '#/components/responses/TransactionUnauthorized'
         '403':
-          description: Authenticated actor is not the configured wallet owner
+          $ref: '#/components/responses/TransactionForbidden'
         '409':
-          description: Intent is no longer awaiting approval
+          $ref: '#/components/responses/TransactionConflict'
         '410':
-          description: Intent expired; no transaction was signed or broadcast
+          $ref: '#/components/responses/TransactionGone'
         '404':
           $ref: '#/components/responses/TransactionNotFound'
         '500':
