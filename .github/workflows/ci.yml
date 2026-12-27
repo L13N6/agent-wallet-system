@@ -12,16 +12,39 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Full-length commit SHAs pin these verified Node.js 24 action releases.
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
-      - run: npm ci
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npm run test:all
-      - run: npm run test:sepolia:smoke
+          package-manager-cache: false
+
+      - name: Enforce lockfile policy
+        run: node scripts/check-lockfile-policy.js
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Audit all dependencies
+        run: npm audit --audit-level=high
+
+      - name: Verify npm registry signatures and provenance
+        run: npm audit signatures
+
+      - name: Run unit and static checks
+        run: npm run test:all
+
+      - name: Run read-only Ethereum Sepolia smoke test
         if: matrix.node-version == 22
+        run: npm run test:sepolia:smoke

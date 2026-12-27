@@ -259,3 +259,13 @@ LI.FI execution separately validates the source-chain transaction target against
 ## License
 
 MIT.
+
+## Supply-chain Security
+
+CI pins GitHub Actions to full commit SHAs from verified releases and uses Node.js 24-compatible action runtimes. Checkout credentials are not persisted into the workspace, and the workflow token has read-only contents permission.
+
+Dependencies are installed from the committed lockfile with `npm ci --ignore-scripts`. The lockfile policy requires every package to use an HTTPS tarball from the public npm registry, include a SHA-512 integrity hash, and have no install lifecycle script. Any future dependency that needs a different source, missing integrity metadata, or an install script must receive an explicit security review and a corresponding policy change.
+
+CI runs a complete npm vulnerability audit and `npm audit signatures` to verify npm registry signatures and published provenance attestations. These checks improve package integrity and traceability but do not prove that package source code is benign or eliminate all supply-chain risk.
+
+Dependabot checks npm dependencies and GitHub Actions weekly and opens update pull requests. Review dependency changes and the associated release/source history before merging them.
