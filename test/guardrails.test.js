@@ -99,6 +99,25 @@ test('daily spending reservations are atomic under parallel requests', async () 
   }), /daily spend limit/);
 });
 
+test('active spend reservations continue counting across UTC midnight', () => {
+  const now = Date.parse('2026-12-28T00:05:00.000Z');
+  const startOfDay = Date.parse('2026-12-28T00:00:00.000Z');
+  const history = [{
+    type: 'spend.reserved',
+    walletName: 'midnight-wallet',
+    network: 'base',
+    asset: 'ETH',
+    amount: '0.4',
+    reservationId: 'reservation-before-midnight',
+    expiresAt: now + 60_000,
+    at: '2026-12-27T23:59:40.000Z'
+  }];
+  const used = guard.sumDailySpend(history, {
+    walletName: 'midnight-wallet', network: 'base', asset: 'ETH'
+  }, startOfDay, now);
+  assert.equal(used, 400000000000000000n);
+});
+
 test('audit log reader does not silently truncate history at 5000 records', () => {
   const lines = Array.from({ length: 5005 }, (_, index) => JSON.stringify({ at: new Date().toISOString(), index }));
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, lines.join('\n') + '\n', { mode: 0o600 });
