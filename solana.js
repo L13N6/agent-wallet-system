@@ -1,6 +1,6 @@
 const solanaWeb3 = require('./node_modules/@solana/web3.js');
 const bs58 = require('./node_modules/bs58');
-const { loadWallet } = require('./wallet-store');
+const { loadWallet, ask } = require('./wallet-store');
 
 const RPC = {
   mainnet: 'https://api.mainnet-beta.solana.com',
@@ -48,6 +48,8 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
       lamports: amount * solanaWeb3.LAMPORTS_PER_SOL
     })
   );
+  console.log(`Kirim ${amount} SOL ke ${toPubkey.toString()} (${network})`);
+  if (await ask('Ketik "ya" untuk kirim: ') !== 'ya') throw new Error('Dibatalkan');
   const sig = await solanaWeb3.sendAndConfirmTransaction(connection, tx, [keypair]);
   console.log(`TX Signature: ${sig}`);
   return sig;
