@@ -176,6 +176,29 @@ function recordAudit(event) {
   });
 }
 
+function assertSpendReservationActive(reservationId, details = {}) {
+  if (!reservationId) return { active: false, reason: 'no-daily-limit-reservation' };
+  return withPolicyLock(() => {
+    const now = Date.now();
+    const history = readAuditLog();
+    const committed = history.some((event) =>
+      SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed'
+    );
+    if (committed) throw new Error('Wallet policy blocked this transaction: daily spend reservation was already consumed');
+    const reservation = history.find((event) =>
+      event.type === 'spend.reserved' && event.reservationId === reservationId
+    );
+    if (!reservation) throw new Error('Wallet policy blocked this transaction: daily spend reservation is missing; restart the transfer');
+    if (Number(reservation.expiresAt) <= now) {
+      throw new Error('Wallet policy blocked this transaction: daily spend reservation expired; restart the transfer to recheck the daily limit');
+    }
+    if (details.walletName && reservation.walletName !== details.walletName) throw new Error('Wallet policy reservation wallet mismatch');
+    if (details.network && reservation.network !== details.network) throw new Error('Wallet policy reservation network mismatch');
+    if (details.asset && reservation.asset !== details.asset) throw new Error('Wallet policy reservation asset mismatch');
+    return { active: true, expiresAt: Number(reservation.expiresAt) };
+  });
+}
+
 function reserveDailySpend(details, amount, limit) {
   return withPolicyLock(() => {
     const now = Date.now();
@@ -300,5 +323,5 @@ async function assertTransferAllowed(details) {
 
 module.exports = {
   assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy,
-  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, RESERVATION_TTL_MS
+  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, assertSpendReservationActive, RESERVATION_TTL_MS
 };
