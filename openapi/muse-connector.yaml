@@ -3,11 +3,12 @@ info:
   title: Agent Wallet System — Muse Connector
   version: 1.0.0
   description: >
-    Muse connector for a remote Agent Wallet System signer. Muse is only the
-    agent runtime and connector client; the remote backend owns the agent wallet
-    and performs signing and broadcasting. The user does not sign transactions
-    with a browser wallet. The execute operation is a Sensitive Write requiring
-    per-use Sentinel authorization.
+    Legacy host-specific connector draft for a remote Agent Wallet System signer.
+    It is not an approved or currently available Muse wallet integration for
+    accounts where custom stored-balance wallet access is excluded. Do not register
+    it unless the platform explicitly confirms account eligibility and reviews
+    the execution operation as an approval-gated sensitive write. This contract
+    does not itself prove or validate a host platform approval decision.
 servers:
   - url: https://api.example.com
     description: Replace with the deployed HTTPS API Gateway base URL.
@@ -81,6 +82,8 @@ paths:
     post:
       operationId: executeSensitiveEvmTransfer
       summary: Sensitive Write — execute one transfer using the remote agent signer
+      security:
+        - ExecuteBearerAuth: []
       description: >
         SENSITIVE WRITE — REQUEST THIS CLASSIFICATION DURING MUSE CONNECTOR
         REVIEW. Muse must ask for Allow once or Deny on every invocation. This
@@ -143,8 +146,16 @@ components:
       scheme: bearer
       bearerFormat: opaque API token
       description: >
-        High-entropy connector token. Store it only in Muse Secure Credentials
-        Store. Never reveal it in prompts, tool descriptions, or tool outputs.
+        High-entropy token for intent creation and status reads. Store it only
+        in the platform secure credential store.
+    ExecuteBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque execution capability token
+      description: >
+        Separate high-entropy capability token scoped only to transaction execution.
+        Store it in the platform secure credential store and expose it only to
+        the reviewed sensitive-write operation.
   parameters:
     IntentId:
       name: intentId

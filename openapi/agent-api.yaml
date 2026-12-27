@@ -3,9 +3,11 @@ info:
   title: Agent Wallet System Cloud API
   version: 1.0.0
   description: >
-    A serverless-compatible API with separate credentials for agent requests
-    and owner approvals. Muse EVM transfers use a two-step intent and a separate
-    Sensitive Write finalizer, which must be approved for every invocation.
+    A serverless-compatible, agent-agnostic remote API. Read operations,
+    transaction preparation/status, execution, and owner approval use separate
+    credentials and handler boundaries. Host runtimes must enforce their own
+    approval requirements before invoking state-changing operations. This
+    contract does not imply that a particular platform permits wallet execution.
 servers:
   - url: /
 security:
@@ -166,6 +168,8 @@ paths:
   /v1/transaction-intents/{intentId}/execute:
     post:
       operationId: executeSensitiveEvmTransfer
+      security:
+        - ExecuteBearerAuth: []
       summary: Sensitive Write — sign and broadcast one prepared EVM transfer
       description: >
         CLASSIFICATION REQUESTED: SENSITIVE WRITE. Muse must request Allow once
@@ -455,6 +459,11 @@ components:
       scheme: bearer
       bearerFormat: opaque API token
       description: Dedicated high-entropy integration token for cloud agent routes, stored in Muse Secure Credentials Store.
+    ExecuteBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque execution capability token
+      description: Dedicated high-entropy token scoped only to the transaction execution route.
     OwnerAuth:
       type: http
       scheme: bearer
