@@ -5,7 +5,7 @@ const tokenProgram = require('@solana-program/token');
 const bs58 = require('bs58');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
 
 const RPC = Object.freeze({
   mainnet: process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.solana.com',
@@ -109,15 +109,17 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   console.log('Network: ' + network);
   console.log('From: ' + keypair.publicKey.toBase58());
   console.log('To: ' + recipient.toBase58());
-  await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), operation: 'transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), operation: 'transfer' });
   console.log('Amount: ' + amount + ' SOL');
   console.log('Estimated fee: ' + formatUnits(fee, 9) + ' SOL');
   await requireConfirmation(options, 'SEND', 'Review the native SOL transfer', {
     network, from: keypair.publicKey.toBase58(), to: recipient.toBase58(), asset: 'SOL',
     amount, estimatedFee: formatUnits(fee, 9)
   });
+  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: 'SOL' });
+  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, status: 'confirmed' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, status: 'confirmed' };
 }
 
@@ -178,7 +180,7 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
 
   console.log('Network: ' + network);
   console.log('From: ' + keypair.publicKey.toBase58());
-  await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), operation: 'token-transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), operation: 'token-transfer' });
   console.log('Mint: ' + mint.toBase58());
   console.log('To: ' + recipient.toBase58());
   console.log('Destination ATA: ' + destinationAta);
@@ -191,7 +193,7 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
     estimatedFee: formatUnits(fee, 9), destinationAtaRent: formatUnits(rent, 9)
   });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), txHash: signature, status: 'confirmed' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, destinationTokenAccount: destinationAta, status: 'confirmed' };
 }
 
