@@ -32,7 +32,7 @@ test('Uniswap router must be explicitly trusted', () => {
     /trusted Uniswap router allowlist/
   );
   process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = JSON.stringify({
-    ethereum: ['0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24']
+    ethereum: ['0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24']
   });
   assert.equal(uniswap.assertTrustedRouter('ethereum', '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24'), true);
   if (original === undefined) delete process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
