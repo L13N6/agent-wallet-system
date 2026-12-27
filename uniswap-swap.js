@@ -77,11 +77,16 @@ async function revokeRouterAllowance({ inputToken, provider, wallet, walletName,
   if (!receipt || receipt.status !== 1) throw new Error('Uniswap router allowance revocation transaction failed');
   const finalAllowance = await inputToken.allowance(wallet.address, chosenRouter);
   if (finalAllowance !== 0n) throw new Error('Uniswap router allowance remained non-zero after revocation');
-  recordAudit({
-    type: 'token.approval-revoked', walletName, network, asset,
-    amount: '0', to: chosenRouter, txHash: revokeTx.hash, status: 'success'
-  });
-  return { revoked: true, txHash: revokeTx.hash };
+  let auditWarning;
+  try {
+    recordAudit({
+      type: 'token.approval-revoked', walletName, network, asset,
+      amount: '0', to: chosenRouter, txHash: revokeTx.hash, status: 'success'
+    });
+  } catch (auditError) {
+    auditWarning = auditError.message;
+  }
+  return { revoked: true, txHash: revokeTx.hash, ...(auditWarning ? { auditWarning } : {}) };
 }
 
 async function getFeePerGas(provider) {
@@ -252,8 +257,9 @@ async function swap(options = {}) {
   };
   if (approvalCreated) {
     try {
-      await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
+      const cleanup = await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
       result.approvalCleanup = 'revoked-or-already-zero';
+      if (cleanup?.auditWarning) result.auditWarning = 'Approval was revoked, but the audit log write failed: ' + cleanup.auditWarning;
     } catch (cleanupError) {
       result.approvalCleanup = 'failed';
       result.approvalCleanupWarning = cleanupError.message;
