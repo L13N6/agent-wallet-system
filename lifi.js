@@ -188,14 +188,14 @@ async function executeQuote(options) {
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
   const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
+  await assertRecipientAllowed({
+    walletName: options.walletName, network: toConfig.network, to: fresh.action.toAddress,
+    asset: original.inputSymbol, amount: original.inputAmount
+  });
   await assertTransferAllowed({
     walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol,
     amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge',
     skipRecipientWhitelist: true
-  });
-  await assertRecipientAllowed({
-    walletName: options.walletName, network: toConfig.network, to: fresh.action.toAddress,
-    asset: original.inputSymbol, amount: original.inputAmount
   });
   await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
