@@ -251,12 +251,27 @@ function createTransactionIntentService({
     }
 
     const prepared = await prepare({ agentId, ownerId, request: safeRequest });
-    if (!prepared || typeof prepared !== 'object' || !prepared.executionPayload || !prepared.summary) {
-      throw new Error('Transaction preparation must return summary and executionPayload');
+    let executionPayload;
+    let summary;
+    try {
+      if (!prepared || typeof prepared !== 'object' || !prepared.executionPayload || !prepared.summary) {
+        throw new Error('Transaction preparation must return summary and executionPayload');
+      }
+      assertNoSecretFields(prepared);
+      if (prepared.policyEnforced !== true) {
+        throw new IntentError(403, 'Transaction preparation did not confirm that wallet policy was enforced');
+      }
+      if (typeof prepared.policyHash !== 'string' || !/^[a-f0-9]{64}$/.test(prepared.policyHash)) {
+        throw new Error('Transaction preparation must return a SHA-256 policyHash');
+      }
+      executionPayload = cloneJson(prepared.executionPayload);
+      summary = cloneJson(prepared.summary);
+    } catch (error) {
+      if (prepared?.executionPayload) {
+        await releaseReservations({ intentId: null, executionPayload: prepared.executionPayload, reason: 'invalid-prepared-transaction' });
+      }
+      throw error;
     }
-    assertNoSecretFields(prepared);
-    const executionPayload = cloneJson(prepared.executionPayload);
-    const summary = cloneJson(prepared.summary);
     const now = Number(clock());
     const intent = {
       intentId: idGenerator(),
@@ -265,7 +280,7 @@ function createTransactionIntentService({
       status: 'awaiting_approval',
       requestHash,
       payloadHash: digest(executionPayload),
-      policyHash: prepared.policyHash || null,
+      policyHash: prepared.policyHash,
       approvalNonce: crypto.randomBytes(32).toString('base64url'),
       executionPayload,
       summary,
@@ -273,8 +288,25 @@ function createTransactionIntentService({
       updatedAt: new Date(now).toISOString(),
       expiresAt: now + ttlMs
     };
-    const created = await store.create(intent, idempotencyKey);
+    let created;
+    try {
+      created = await store.create(intent, idempotencyKey);
+    } catch (error) {
+      // A timed-out conditional write may have committed. Never release until a consistent
+      // idempotency lookup proves that no persisted intent owns this reservation.
+      const persisted = await store.getByIdempotency(agentId, idempotencyKey);
+      if (persisted) {
+        await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'idempotency-race-loser' });
+        if (persisted.requestHash !== requestHash) {
+          throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
+        }
+        return publicIntent(persisted);
+      }
+      await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'intent-persistence-failed' });
+      throw error;
+    }
     if (!created.created) {
+      await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'idempotency-replay-loser' });
       if (created.intent.requestHash !== requestHash) throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
       return publicIntent(created.intent);
     }
@@ -295,15 +327,29 @@ function createTransactionIntentService({
     return {
       ...publicIntent(intent),
       approval: {
-        nonce: intent.approvalNonce,
-        message: {
-          domain: 'Agent Wallet System',
-          purpose: 'Approve exactly one prepared wallet transaction',
-          intentId: intent.intentId,
-          payloadHash: intent.payloadHash,
-          policyHash: intent.policyHash,
-          ownerId: intent.ownerId,
-          expiresAt: intent.expiresAt
+        messages: {
+          approve: {
+            domain: 'Agent Wallet System',
+            purpose: 'Approve exactly one prepared wallet transaction',
+            decision: 'approve',
+            intentId: intent.intentId,
+            payloadHash: intent.payloadHash,
+            policyHash: intent.policyHash,
+            nonce: intent.approvalNonce,
+            ownerId: intent.ownerId,
+            expiresAt: intent.expiresAt
+          },
+          decline: {
+            domain: 'Agent Wallet System',
+            purpose: 'Decline exactly one prepared wallet transaction',
+            decision: 'decline',
+            intentId: intent.intentId,
+            payloadHash: intent.payloadHash,
+            policyHash: intent.policyHash,
+            nonce: intent.approvalNonce,
+            ownerId: intent.ownerId,
+            expiresAt: intent.expiresAt
+          }
         }
       }
     };
@@ -389,6 +435,11 @@ function createTransactionIntentService({
       throw new IntentError(403, 'Wallet policy blocked this transaction; nothing was signed or broadcast');
     }
 
+    if (digest(intent.executionPayload) !== intent.payloadHash) {
+      intent = await transition(intent, 'approved', 'tampered');
+      await release(intent, 'payload-integrity-failure-before-execution');
+      throw new IntentError(409, 'Transaction intent integrity check failed before execution');
+    }
     intent = await transition(intent, 'approved', 'executing');
     try {
       const transactionResult = await execute({
@@ -397,10 +448,23 @@ function createTransactionIntentService({
         payloadHash: intent.payloadHash,
         ownerApproval: approvalMessage
       });
-      assertNoSecretFields(transactionResult);
+      try {
+        assertNoSecretFields(transactionResult);
+      } catch (_) {
+        const unsafeResult = new Error('Executor returned prohibited response fields after execution was invoked');
+        unsafeResult.executionOutcomeUnknown = true;
+        throw unsafeResult;
+      }
       const result = cloneJson(transactionResult);
-      const finalStatus = result?.status === 'confirmed' ? 'confirmed' : 'submitted';
-      intent = await transition(intent, 'executing', finalStatus, { transactionResult: result });
+      const transactionId = result && (result.txHash || result.signature || result.transactionId);
+      if (!result || typeof result !== 'object' ||
+          !['submitted', 'confirmed'].includes(result.status) ||
+          typeof transactionId !== 'string' || transactionId.length < 8 || transactionId.length > 256) {
+        const unknown = new Error('Executor did not return a verifiable transaction identifier and status');
+        unknown.executionOutcomeUnknown = true;
+        throw unknown;
+      }
+      intent = await transition(intent, 'executing', result.status, { transactionResult: result });
       return publicIntent(intent);
     } catch (error) {
       const ambiguous = error?.broadcastAttempted === true || error?.executionOutcomeUnknown === true;

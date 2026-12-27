@@ -25,7 +25,8 @@ function fixture(overrides = {}) {
     prepare: async ({ request }) => ({
       summary: { operation: request.operation, network: request.network, to: request.to, amount: request.amount, asset: 'ETH', estimatedFee: '0.00002' },
       executionPayload: { walletName: request.walletName, network: request.network, to: request.to, wei: '10000000000000000', gasLimit: '21000' },
-      policyHash: 'policy-v1-hash'
+      policyHash: digest({ version: 1, default: { maxPerTransaction: { ETH: '1' } } }),
+      policyEnforced: true
     }),
     execute: async ({ executionPayload }) => {
       events.push(['execute', executionPayload]);
@@ -82,7 +83,10 @@ test('owner approval requires a verified proof and executes only once', async ()
   const { service, events } = fixture();
   const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000004' });
   const ownerView = await service.getForOwner(OWNER, intent.intentId);
-  assert.equal(ownerView.approval.message.payloadHash, intent.payloadHash);
+  assert.equal(ownerView.approval.messages.approve.payloadHash, intent.payloadHash);
+  assert.ok(ownerView.approval.messages.approve.nonce.length > 20);
+  assert.equal(ownerView.approval.messages.approve.decision, 'approve');
+  assert.equal(ownerView.approval.messages.decline.decision, 'decline');
   const completed = await service.decide({
     ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
   });
@@ -149,6 +153,34 @@ test('unknown broadcast outcome is persisted and never blindly retried', async (
     throw error;
   }});
   const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000009' });
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), { statusCode: 202 });
+  assert.equal((await store.get(intent.intentId)).status, 'execution_unknown');
+  assert.equal(events.some(([name]) => name === 'release'), false);
+});
+
+test('preparation fails closed when wallet policy was not enforced or has no digest', async () => {
+  const { service: policyDisabled } = fixture({ prepare: async () => ({
+    summary: { operation: 'test' }, executionPayload: { to: '0x12345678' },
+    policyEnforced: false, policyHash: digest({ version: 1 })
+  })});
+  await assert.rejects(() => policyDisabled.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000013'
+  }), /policy was enforced/);
+
+  const { service: missingHash } = fixture({ prepare: async () => ({
+    summary: { operation: 'test' }, executionPayload: { to: '0x12345678' },
+    policyEnforced: true, policyHash: 'policy-v1-hash'
+  })});
+  await assert.rejects(() => missingHash.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000014'
+  }), /SHA-256 policyHash/);
+});
+
+test('executor response without a transaction identifier is treated as unknown, never retried', async () => {
+  const { service, store, events } = fixture({ execute: async () => ({ status: 'submitted' }) });
+  const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000016' });
   await assert.rejects(() => service.decide({
     ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
   }), { statusCode: 202 });

@@ -67,6 +67,8 @@ The agent handler accepts only:
 - POST /v1/transaction-intents with an Idempotency-Key header and a validated JSON request.
 - GET /v1/transaction-intents/{intentId} for the creating agent identity.
 
+The owner-review response includes separate approve and decline messages with the same payload hash, owner identity, one-time nonce and expiry; only the decision differs. The external owner portal must sign the selected exact message with a supported owner credential.
+
 The owner handler accepts only:
 - GET /v1/owner/transaction-intents/{intentId} to retrieve exact owner-review details.
 - POST /v1/owner/transaction-intents/{intentId}/approve with an approvalProof.
@@ -74,7 +76,7 @@ The owner handler accepts only:
 
 The owner handler requires an authenticateOwner(event) integration. This callback must validate a real owner session/JWT/WebAuthn session using a trusted identity provider and return the verified ownerId. The ownerId is never accepted from the request body or agent credential. A separate verifyApproval callback must cryptographically verify the proof over the exact approval message: decision, intent ID, payload hash, policy hash, one-time nonce, owner ID and expiration. Do not implement either callback as a constant allow/true.
 
-Transaction preparation is delegated to trusted prepare({ agentId, ownerId, request }) code, which must validate chain parameters, simulate/estimate the exact transaction, enforce wallet policy and return a safe summary, immutable executionPayload, and policyHash. The execute callback is invoked only after owner proof verification, payload-integrity validation, an atomic one-time state transition, and successful policy revalidation. It must sign and broadcast only the exact prepared payload; it must never accept replacement transaction data from the agent during approval.
+Transaction preparation is delegated to trusted prepare({ agentId, ownerId, request }) code, which must validate chain parameters, simulate/estimate the exact transaction, enforce wallet policy and return a safe summary, immutable executionPayload, policyHash (a SHA-256 hex digest of the effective wallet policy), and policyEnforced: true. Preparation is rejected unless that explicit policy-enforcement result and digest are present. The execute callback is invoked only after owner proof verification, payload-integrity validation, an atomic one-time state transition, and successful policy revalidation. It must sign and broadcast only the exact prepared payload; it must never accept replacement transaction data from the agent during approval.
 
 The service marks an unknown broadcast outcome as execution_unknown and explicitly prevents blind retries. The deployment must reconcile the chain before any recovery action. Declines, expiration, policy rejection and known pre-broadcast execution errors invoke releaseReservations() so any daily-spend reservation can be released. That callback must be idempotent.
 
