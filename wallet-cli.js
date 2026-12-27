@@ -17,6 +17,15 @@ function usage() {
     '  node wallet-cli.js solana send <wallet> <network> <to> <amount>',
     '  node wallet-cli.js solana send-token <wallet> <network> <mint> <to> <amount>',
     '',
+    'Sui: node wallet-cli.js sui create|balance|objects|send ...',
+    'Bitcoin: node wallet-cli.js bitcoin create|balance|utxos|history|send ...',
+    'Wallets: node wallet-cli.js wallets create|list|address|remove ...',
+    'Portfolio: node wallet-cli.js portfolio wallet <wallet> [network]',
+    'LI.FI: node wallet-cli.js lifi status <txHash> <fromNetwork> [toNetwork]',
+    'Security: node wallet-cli.js security token <network> <tokenAddress>',
+    'Audit: node wallet-cli.js audit list [wallet] [network] [type]',
+    'Policy: node wallet-cli.js policy show',
+    '',
     'Recovery:',
     '  node recovery.js <wallet>'
   ].join('\n'));
@@ -82,6 +91,123 @@ async function main() {
     const [mint, to, amount] = rest;
     if (!mint || !to || !amount) return usage();
     console.log(JSON.stringify(await solana.transferToken(wallet, password, mint, to, amount, network), null, 2));
+    return;
+  }
+
+
+  if (family === 'wallets') {
+    const walletStore = require('./wallet-store');
+    const manager = require('./wallet-manager');
+    if (action === 'create') {
+      const [chain, walletName, network] = args;
+      if (!chain || !walletName || !['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) return usage();
+      const password = await ask('Wallet-store password: ', true);
+      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
+      let result;
+      if (chain === 'evm') result = require('./generate').generateWallet(walletName, password);
+      else if (chain === 'solana') result = await require('./generate-solana').generateSolanaWallet(walletName, password);
+      else if (chain === 'sui') result = await require('./sui').createWallet(walletName, password, network || 'mainnet');
+      else result = await require('./bitcoin').createWallet(walletName, password, network || 'mainnet');
+      console.log(JSON.stringify({ walletName, chain, ...result }, null, 2));
+      return;
+    }
+    if (action === 'list') {
+      const password = await ask('Wallet-store password: ', true);
+      console.log(JSON.stringify(walletStore.listWallets(password), null, 2));
+      return;
+    }
+    if (action === 'address') {
+      const [walletName, network] = args;
+      if (!walletName) return usage();
+      const password = await ask('Wallet-store password: ', true);
+      console.log(JSON.stringify(await manager.getAddress(walletName, password, { network }), null, 2));
+      return;
+    }
+    if (action === 'remove') {
+      const [walletName] = args;
+      if (!walletName) return usage();
+      const password = await ask('Wallet-store password: ', true);
+      if (await ask('Type DELETE WALLET to permanently delete this wallet: ') !== 'DELETE WALLET') throw new Error('Wallet deletion cancelled');
+      console.log(JSON.stringify(manager.remove(walletName, password), null, 2));
+      return;
+    }
+  }
+
+  if (family === 'sui') {
+    const sui = require('./sui');
+    if (action === 'create') {
+      const [walletName, network = 'mainnet'] = args;
+      if (!walletName) return usage();
+      const password = await ask('Wallet-store password: ', true);
+      console.log(JSON.stringify(await sui.createWallet(walletName, password, network), null, 2));
+      return;
+    }
+    const [walletName, network = 'mainnet', ...rest] = args;
+    if (!walletName) return usage();
+    const password = await ask('Wallet-store password: ', true);
+    if (action === 'balance') console.log(JSON.stringify(await sui.getBalance(walletName, password, network), null, 2));
+    else if (action === 'objects') console.log(JSON.stringify(await sui.getObjects(walletName, password, network), null, 2));
+    else if (action === 'send') {
+      const [to, amount] = rest;
+      if (!to || !amount) return usage();
+      console.log(JSON.stringify(await sui.transfer(walletName, password, to, amount, network), null, 2));
+    } else return usage();
+    return;
+  }
+
+  if (family === 'bitcoin') {
+    const btc = require('./bitcoin');
+    if (action === 'create') {
+      const [walletName, network = 'mainnet'] = args;
+      if (!walletName) return usage();
+      const password = await ask('Wallet-store password: ', true);
+      console.log(JSON.stringify(await btc.createWallet(walletName, password, network), null, 2));
+      return;
+    }
+    const [walletName, network = 'mainnet', ...rest] = args;
+    if (!walletName) return usage();
+    const password = await ask('Wallet-store password: ', true);
+    if (action === 'balance') console.log(JSON.stringify(await btc.getBalance(walletName, password, network), null, 2));
+    else if (action === 'utxos') console.log(JSON.stringify(await btc.getUtxos(walletName, password, network), null, 2));
+    else if (action === 'history') console.log(JSON.stringify(await btc.getHistory(walletName, password, network), null, 2));
+    else if (action === 'send') {
+      const [to, amount] = rest;
+      if (!to || !amount) return usage();
+      console.log(JSON.stringify(await btc.transfer(walletName, password, to, amount, network), null, 2));
+    } else return usage();
+    return;
+  }
+
+  if (family === 'portfolio' && action === 'wallet') {
+    const [walletName, network] = args;
+    if (!walletName) return usage();
+    const password = await ask('Wallet-store password: ', true);
+    console.log(JSON.stringify(await require('./portfolio').getWalletPortfolio(walletName, password, network ? { network } : {}), null, 2));
+    return;
+  }
+
+  if (family === 'lifi' && action === 'status') {
+    const [hash, fromNetwork, toNetwork] = args;
+    if (!hash || !fromNetwork) return usage();
+    console.log(JSON.stringify(await require('./lifi').getStatus(hash, fromNetwork, toNetwork), null, 2));
+    return;
+  }
+
+  if (family === 'security' && action === 'token') {
+    const [network, tokenAddress] = args;
+    if (!network || !tokenAddress) return usage();
+    console.log(JSON.stringify(await require('./security').scanToken(network, tokenAddress), null, 2));
+    return;
+  }
+
+  if (family === 'audit' && action === 'list') {
+    const [walletName, network, type] = args;
+    console.log(JSON.stringify(require('./audit-log').list({ walletName, network, type }), null, 2));
+    return;
+  }
+
+  if (family === 'policy' && action === 'show') {
+    console.log(JSON.stringify(require('./wallet-policy').get(), null, 2));
     return;
   }
 
