@@ -117,7 +117,6 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     amount, estimatedFee: formatUnits(fee, 9)
   });
   claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: 'SOL' });
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
   recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, status: 'confirmed' };
@@ -192,6 +191,7 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
     destinationTokenAccount: destinationAta.toBase58(), amount, decimals,
     estimatedFee: formatUnits(fee, 9), destinationAtaRent: formatUnits(rent, 9)
   });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
   recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, destinationTokenAccount: destinationAta, status: 'confirmed' };
