@@ -165,7 +165,7 @@ function readWallets(password) {
   return wallets;
 }
 
-function saveWallet(name, chain, privateKey, mnemonic, password) {
+function saveWallet(name, chain, privateKey, mnemonic, password, metadata = {}) {
   validateName(name);
   validatePassword(password, true);
   if (typeof chain !== 'string' || !/^[a-z0-9-]{2,24}$/i.test(chain)) throw new Error('Invalid wallet chain');
@@ -180,6 +180,8 @@ function saveWallet(name, chain, privateKey, mnemonic, password) {
       chain,
       privateKey,
       ...(typeof mnemonic === 'string' && mnemonic ? { mnemonic } : {}),
+      ...(typeof metadata.network === 'string' ? { network: metadata.network } : {}),
+      ...(typeof metadata.derivationPath === 'string' ? { derivationPath: metadata.derivationPath } : {}),
       createdAt: new Date().toISOString()
     };
     atomicWrite(encrypt(wallets, password));
@@ -202,8 +204,24 @@ function listWallets(password) {
   return Object.keys(wallets).sort().map((name) => ({
     name,
     chain: wallets[name].chain,
+    network: wallets[name].network || null,
+    derivationPath: wallets[name].derivationPath || null,
     createdAt: wallets[name].createdAt
   }));
+}
+
+function deleteWallet(name, password) {
+  validateName(name);
+  validatePassword(password);
+  ensureSecureDirectory();
+  const lock = acquireLock();
+  try {
+    const wallets = readWallets(password);
+    if (!Object.prototype.hasOwnProperty.call(wallets, name)) throw new Error(`Wallet '${name}' not found`);
+    delete wallets[name];
+    atomicWrite(encrypt(wallets, password));
+    return true;
+  } finally { releaseLock(lock); }
 }
 
 function ask(question, hidden = false) {
@@ -230,4 +248,4 @@ function ask(question, hidden = false) {
   });
 }
 
-module.exports = { STORE_PATH, saveWallet, loadWallet, listWallets, ask, encrypt, decrypt };
+module.exports = { STORE_PATH, saveWallet, loadWallet, listWallets, deleteWallet, ask, encrypt, decrypt };
