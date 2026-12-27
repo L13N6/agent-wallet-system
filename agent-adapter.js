@@ -19,10 +19,21 @@ const guardrails = require('./guardrails');
  * confirm must display the prompt to the user and resolve true only after approval.
  * Passwords, keys and decrypted wallet objects must never be sent to the LLM.
  */
-function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
+function createEvmIntentCallbacks({ getPassword, allowedWallets, evmModule = evm }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
+  if (!Array.isArray(allowedWallets) || allowedWallets.length === 0 ||
+      allowedWallets.some((name) => typeof name !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(name)) ||
+      new Set(allowedWallets).size !== allowedWallets.length) {
+    throw new TypeError('allowedWallets must be a non-empty list of unique wallet names explicitly enabled for this agent');
+  }
   if (!evmModule || !['prepareTransferIntent', 'executePreparedTransfer', 'revalidatePreparedTransfer', 'releasePreparedTransfer'].every((key) => typeof evmModule[key] === 'function')) {
     throw new TypeError('An EVM intent module is required');
+  }
+  const walletAllowlist = new Set(allowedWallets);
+  function assertAllowedWallet(walletName) {
+    if (typeof walletName !== 'string' || !walletAllowlist.has(walletName)) {
+      throw new Error('This agent is not authorized to use the requested wallet');
+    }
   }
   async function securePassword(walletName, network, purpose) {
     const password = await getPassword({ walletName, network, purpose });
@@ -31,17 +42,21 @@ function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
   }
   return Object.freeze({
     async prepare({ request }) {
-      const password = await securePassword(request?.walletName, request?.network, 'prepare-cloud-transaction');
+      assertAllowedWallet(request?.walletName);
+      const password = await securePassword(request.walletName, request.network, 'prepare-cloud-transaction');
       return evmModule.prepareTransferIntent(request, password);
     },
     async execute({ executionPayload, payloadHash }) {
+      assertAllowedWallet(executionPayload?.walletName);
       const password = await securePassword(executionPayload.walletName, executionPayload.network, 'execute-approved-transaction');
       return evmModule.executePreparedTransfer(executionPayload, password, payloadHash);
     },
     async revalidatePolicy({ executionPayload, policyHash }) {
+      assertAllowedWallet(executionPayload?.walletName);
       return evmModule.revalidatePreparedTransfer(executionPayload, policyHash);
     },
     async releaseReservations({ executionPayload }) {
+      assertAllowedWallet(executionPayload?.walletName);
       return evmModule.releasePreparedTransfer(executionPayload);
     }
   });
