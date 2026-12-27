@@ -3,9 +3,11 @@ info:
   title: Agent Wallet System — Muse Connector
   version: 1.0.0
   description: >
-    Muse connector for policy-bound EVM transfers. Preparing an intent does not
-    sign or broadcast. The separate execute operation is a Sensitive Write and
-    must be reviewed by Muse for per-use approval before it is enabled.
+    Muse connector for a remote Agent Wallet System signer. Muse is only the
+    agent runtime and connector client; the remote backend owns the agent wallet
+    and performs signing and broadcasting. The user does not sign transactions
+    with a browser wallet. The execute operation is a Sensitive Write requiring
+    per-use Sentinel authorization.
 servers:
   - url: https://api.example.com
     description: Replace with the deployed HTTPS API Gateway base URL.
@@ -78,19 +80,23 @@ paths:
   /v1/transaction-intents/{intentId}/execute:
     post:
       operationId: executeSensitiveEvmTransfer
-      summary: Sensitive Write — sign and broadcast one prepared EVM transfer
+      summary: Sensitive Write — execute one transfer using the remote agent signer
       description: >
         SENSITIVE WRITE — REQUEST THIS CLASSIFICATION DURING MUSE CONNECTOR
         REVIEW. Muse must ask for Allow once or Deny on every invocation. This
-        tool must never be configured for Always allow. Before calling it,
-        clearly present the exact wallet, network, chain ID, sender, recipient,
-        asset or token contract, amount, maximum estimated fee and gas limit.
-        Pass the exact summary returned by getTransactionIntent as
-        approvedSummary, with no modifications. The backend checks the summary
-        commitment, payload hash, expiry and current wallet policy before it
-        signs and broadcasts the immutable prepared payload. A changed amount,
-        recipient, fee, network, token or any other summary field is rejected.
-        If the user denies the Sentinel prompt, do not retry or invoke this tool.
+        tool must never be configured for Always allow. This is an action
+        authorization prompt in Muse, not a request for the user to sign the
+        EVM transaction. The isolated Agent Wallet System backend signs and
+        broadcasts with its own allowlisted agent wallet; no browser wallet,
+        personal_sign challenge or user-held signing key is required.
+        Before calling it, clearly present the exact wallet, network, chain ID,
+        sender, recipient, asset or token contract, amount, maximum estimated
+        fee and gas limit. Pass the exact summary returned by
+        getTransactionIntent as approvedSummary, with no modifications. The
+        backend checks the summary commitment, payload hash, expiry and current
+        wallet policy before signing and broadcasting the immutable prepared
+        payload. Changed transaction details are rejected. If the user denies
+        the Sentinel prompt, do not retry or invoke this tool.
         The backend records the execution path, but does not validate a
         cryptographic Sentinel receipt because no such receipt contract is
         published by Muse's connector API documentation.
@@ -163,7 +169,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Explicit supported EVM network identifier, e.g. ethereum-sepolia.
+          description: Explicit supported EVM network identifier, e.g. ethereum-sepolia. The wallet name must be allowlisted by the remote signer.
         to:
           type: string
           pattern: '^0x[a-fA-F0-9]{40}$'
