@@ -89,7 +89,7 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 - Dependencies are pinned in package.json.
 
 ~~~bash
-npm install
+npm ci
 npm run test:all
 ~~~
 
