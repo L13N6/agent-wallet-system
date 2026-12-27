@@ -159,7 +159,7 @@ test('expired spend reservations cannot be claimed', async () => {
   const history = guard.readAuditLog();
   const reservation = history.find((event) => event.reservationId === policy.reservationId);
   reservation.expiresAt = Date.now() - 1;
-  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\\n') + '\\n', { mode: 0o600 });
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\n') + '\n', { mode: 0o600 });
   assert.throws(
     () => guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'expired-wallet', network: 'base', asset: 'ETH'
