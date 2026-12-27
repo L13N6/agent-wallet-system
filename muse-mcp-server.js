@@ -147,14 +147,14 @@ function promptWorkspacePassword() {
     let password = '';
     const finish = (error) => {
       try { input.setRawMode(false); } catch (_) {}
-      input.removeListener('data', onData); input.destroy(); process.stderr.write('\${esc}');
+      input.removeListener('data', onData); input.destroy(); process.stderr.write('\n');
       if (error) reject(error); else if (password.length < 12) reject(new Error('Wallet password must contain at least 12 characters')); else resolve(password);
     };
     const onData = (chunk) => {
       for (const ch of chunk) {
-        if (ch === '\${esc}') return finish(new Error('Wallet unlock cancelled'));
-        if (ch === '\${esc}' || ch === '\${esc}') return finish();
-        if (ch === '\${esc}' || ch === '\${esc}') password = password.slice(0, -1); else if (ch >= ' ' || ch.charCodeAt(0) >= 0x80) password += ch;
+        if (ch === '\u0003') return finish(new Error('Wallet unlock cancelled'));
+        if (ch === '\r' || ch === '\n') return finish();
+        if (ch === '\u007f' || ch === '\b') password = password.slice(0, -1); else if (ch >= ' ' || ch.charCodeAt(0) >= 0x80) password += ch;
       }
     };
     input.on('data', onData); input.on('error', finish);
@@ -177,14 +177,14 @@ async function main() {
       input += chunk;
       if (input.length > 1048576) { process.exitCode = 1; process.stdin.pause(); console.error('MCP input exceeds 1 MiB'); return; }
       let end;
-      while ((end = input.indexOf('\${esc}')) >= 0) {
+      while ((end = input.indexOf('\n')) >= 0) {
         const line = input.slice(0, end).trim(); input = input.slice(end + 1); if (!line) continue;
         queue = queue.then(async () => {
           let request;
           try { request = JSON.parse(line); }
-          catch (_) { process.stdout.write('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}\${esc}'); return; }
+          catch (_) { process.stdout.write('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}\n'); return; }
           const response = await server.handle(request);
-          if (response) process.stdout.write(JSON.stringify(response) + '\${esc}');
+          if (response) process.stdout.write(JSON.stringify(response) + '\n');
         }).catch((error) => console.error(error.message));
       }
     });
