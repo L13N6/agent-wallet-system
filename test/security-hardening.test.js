@@ -79,7 +79,7 @@ test('LI.FI transaction target must match the published per-chain Diamond', () =
   );
 });
 
-test('LI.FI token approval spender must be a published Diamond or Permit2Proxy', () => {
+test('LI.FI token approval spender must be the Diamond or canonical Uniswap Permit2', () => {
   const lifi = require('../lifi');
   assert.equal(
     lifi.assertTrustedApprovalSpender('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
