@@ -39,6 +39,16 @@ test('Uniswap router must be explicitly trusted', () => {
   else process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = original;
 });
 
+test('LI.FI transaction value must exactly match native input and be zero for ERC-20 input', () => {
+  const lifi = require('../lifi');
+  assert.equal(lifi.validateNativeValue(lifi.NATIVE_TOKEN, 100n, 100n), 100n);
+  assert.equal(lifi.validateNativeValue('0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE', 250n, '250'), 250n);
+  assert.equal(lifi.validateNativeValue('0x0000000000000000000000000000000000000001', 100n, 0n), 0n);
+  assert.throws(() => lifi.validateNativeValue(lifi.NATIVE_TOKEN, 100n, 99n), /does not match/);
+  assert.throws(() => lifi.validateNativeValue('0x0000000000000000000000000000000000000001', 100n, 1n), /unexpectedly includes/);
+  assert.throws(() => lifi.validateNativeValue(lifi.NATIVE_TOKEN, 100n, -1n), /cannot be negative/);
+});
+
 test('LI.FI network context resolves source and destination network keys', () => {
   const lifi = require('../lifi');
   const context = lifi.getLifiNetworkContext('ethereum-sepolia', 'base');
