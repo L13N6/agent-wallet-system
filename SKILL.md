@@ -1,6 +1,6 @@
 ---
 name: agent-wallet-system
-description: Agent-agnostic encrypted wallet engine for EVM-compatible networks and Solana. Use through its JavaScript API or interactive CLI for wallet generation, balances, native/token transfers, contract interaction and supported swaps.
+description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin. Use its JavaScript API or CLI for wallet management, balances, native/token transfers, Sui object reads, Bitcoin UTXOs, swaps/bridges, portfolio reads, security checks, spending policy and audit history.
 ---
 
 # Agent Wallet System
@@ -50,9 +50,31 @@ node wallet-cli.js evm swap <wallet> <network> <tokenIn> <amount> [router]
 node wallet-cli.js solana balance <wallet> [network]
 node wallet-cli.js solana send <wallet> <network> <to> <amount>
 node wallet-cli.js solana send-token <wallet> <network> <mint> <to> <amount>
+
+node wallet-cli.js wallets create <evm|solana|sui|bitcoin> <wallet> [network]
+node wallet-cli.js wallets list
+node wallet-cli.js wallets address <wallet> [network]
+node wallet-cli.js wallets remove <wallet>
+
+node wallet-cli.js sui balance <wallet> [mainnet|testnet]
+node wallet-cli.js sui objects <wallet> [mainnet|testnet]
+node wallet-cli.js sui send <wallet> <network> <to> <amount>
+
+node wallet-cli.js bitcoin balance <wallet> [mainnet|testnet]
+node wallet-cli.js bitcoin utxos <wallet> [mainnet|testnet]
+node wallet-cli.js bitcoin history <wallet> [mainnet|testnet]
+node wallet-cli.js bitcoin send <wallet> <network> <to> <amount>
+
+node wallet-cli.js portfolio wallet <wallet> [network]
+node wallet-cli.js lifi status <txHash> <fromNetwork> [toNetwork]
+node wallet-cli.js security token <network> <tokenAddress>
+node wallet-cli.js audit list [wallet] [network] [type]
+node wallet-cli.js policy show
 ~~~
 
-EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia.
+EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, optimism, avalanche, avalanche-fuji, xlayer, xlayer-testnet, robinhood, robinhood-testnet, ink, ink-sepolia.
+
+Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoin addresses are native SegWit P2WPKH (BIP84).
 
 ## Generic agent adapter
 Provide callbacks from the host runtime:
@@ -68,6 +90,17 @@ const wallet = createAgentAdapter({
 
 The password provider must use a secure local credential mechanism. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
 
+## Wallet, Portfolio, Routing and Security APIs
+
+`createAgentAdapter()` exposes `wallets`, `sui`, `bitcoin`, `lifi`, `portfolio`, `security`, `policy` and `audit` namespaces in addition to `evm` and `solana`. The host's `getPassword({ walletName, network, purpose })` callback supplies the encrypted-store password; wallet listing uses the reserved wallet name `__wallet_store__`. Every signing method uses the host `confirm` callback. It must display the full supplied `details` object and return true only after explicit user approval.
+
+- Sui: create wallet, check SUI balance, list owned objects and transfer native SUI.
+- Bitcoin: create BIP84 P2WPKH wallet, inspect balance/UTXOs/history and transfer BTC through Esplora-compatible API.
+- LI.FI: request and execute a refreshed single-step EVM quote, then track bridge status. The executor does not process multi-step `/advanced/routes` routes.
+- Portfolio: read supported native balances and caller-supplied ERC-20 balances; no automatic token discovery or fiat pricing.
+- Security: inspect ERC-20 metadata, simulate a transaction, inspect known token/spender pairs, revoke an approval, and optionally call a host-provided risk service.
+- Policy and audit: manage local spending policy and inspect local JSONL audit events. Audit records intentionally exclude key material and passwords.
+
 ## Transaction controls
 - EVM chain ID is checked against the selected network before signing.
 - Native and ERC-20 transfers estimate gas and verify balances.
@@ -81,8 +114,18 @@ The password provider must use a secure local credential mechanism. The confirma
 - EVM: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain and Ink. Ethereum Sepolia, Robinhood Chain Testnet and Ink Sepolia are registered for testing.
 - Solana: Mainnet, Devnet and Testnet.
 
+## Local spending policy
+
+Policy is optional. Configure `~/.agent-wallet-system/policy.json` with a JSON object containing `version: 1`, `default`, and optional per-wallet settings. `maxPerTransaction` and `dailySpendLimits` use human-readable decimal amounts keyed by asset symbol (for SPL assets, use the mint address as the asset key). `requireRecipientWhitelist: true` requires the target address to be present in `allowedRecipients`. The host should review policy changes before applying them.
+
 ## Support boundaries
-- Swap helper supports V2-compatible swapExactTokensForETH routers with wrapped-native output.
+- The Uniswap helper supports V2-compatible `swapExactTokensForETH` routers with wrapped-native output. LI.FI routing currently supports its single-step `/quote` endpoint only.
+- Bitcoin support is BTC P2WPKH only. Taproot, BRC-20, Ordinals and UTXO lock/reclaim workflows are not included.
+- Sui support is native SUI only; arbitrary Move transactions and Sui token transfers are not included.
+- Portfolio APIs do not automatically discover all token holdings and do not return fiat valuation.
+- External phishing/token-risk reputation requires a host-supplied provider. Built-in on-chain checks do not guarantee safety.
+- Limit orders, MEV/private-relay protection, gas sponsorship, social wallet login, and Solana gas-station services are not included.
+- No independent security audit is claimed.
 - Solana SPL transfer currently supports the classic SPL Token Program; Token-2022 extensions and transfer hooks are not included.
 - Hardware signing, MPC, multisig, smart-account abstraction and an independent security audit are not included.
 - Simulation and quotes do not guarantee final execution.
