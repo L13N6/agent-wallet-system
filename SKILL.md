@@ -82,7 +82,7 @@ Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoi
 
 ## Cloud agent transaction intent and owner approval
 
-The optional transaction protocol is exported as transactionIntents. It requires a persistent store, chain-specific prepare/execute callbacks, policy revalidation, reservation cleanup, and a cryptographic approval verifier. Use createAgentTransactionHandler() with a separate agent bearer token for intent creation/status. Use createOwnerApprovalHandler() behind an independent owner-authenticated route. Never route owner approval through the cloud-agent bearer token. The DynamoDB adapter requires an AWS SDK v3 client and command constructors to be injected by the deployment; the in-memory adapter is test-only. Do not enable a chain executor until it revalidates policy, checks the prepared payload hash, and safely reconciles ambiguous broadcast outcomes.
+The optional transaction protocol is exported as transactionIntents. EVM native and ERC-20 transfer callbacks are available through createEvmIntentCallbacks(); they require a policy file and revalidate the policy hash before signing. Use createEvmApprovalVerifier() to verify an EIP-191 owner signature against a trusted owner-address resolver. The owner-authenticated route must still use a separate identity-provider session. Solana, Sui, Bitcoin, swaps and bridges still need their own cloud callbacks. Use createAgentTransactionHandler() with a separate agent bearer token for intent creation/status. Use createOwnerApprovalHandler() behind an independent owner-authenticated route. Never route owner approval through the cloud-agent bearer token. The DynamoDB adapter requires an AWS SDK v3 client and command constructors to be injected by the deployment; the in-memory adapter is test-only. Do not enable a chain executor until it revalidates policy, checks the prepared payload hash, and safely reconciles ambiguous broadcast outcomes.
 
 ## Cloud agent REST integration (read-only)
 
@@ -95,7 +95,7 @@ A serverless-compatible HTTP handler is exported as createAgentApiHandler(). It 
 - GET /v1/portfolio/{walletName}
 - GET /v1/audit, GET /v1/policy, and GET /v1/security/tokens/{network}/{tokenAddress}
 
-Provide a high-entropy bearer token from the backend's secret manager. The wallet-store password must also be retrieved by the trusted backend; never pass it in an API request or model prompt. The current wallet store is file-backed and requires persistent mounted storage in a cloud runtime. Do not use ephemeral function storage as the wallet database. Cloud transaction writes are intentionally unavailable until transaction intents and owner approvals are persisted and bound to the exact payload. See docs/cloud-agent-integration.md and openapi/agent-api.yaml.
+Provide a high-entropy bearer token from the backend's secret manager. The wallet-store password must also be retrieved by the trusted backend; never pass it in an API request or model prompt. The current wallet store is file-backed and requires persistent mounted storage in a cloud runtime. Do not use ephemeral function storage as the wallet database. Cloud transactions use the separate transaction-intent and owner-approval handlers; EVM native/ERC-20 execution is available only when those handlers are wired to a persistent store, owner authentication, signature verification, and secure backend credentials. See docs/cloud-agent-integration.md and openapi/agent-api.yaml.
 
 ## Generic agent adapter
 Provide callbacks from the host runtime:

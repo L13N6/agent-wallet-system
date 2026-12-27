@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
-  title: Agent Wallet System Read-only Cloud API
+  title: Agent Wallet System Cloud API
   version: 1.0.0
   description: >
-    A serverless-compatible, bearer-authenticated read-only API for cloud agent
-    integrations. State-changing operations are intentionally excluded.
+    A serverless-compatible API with separate credentials for read-only/agent
+    requests and owner approval. EVM transfer intents require owner approval.
 servers:
   - url: /
 security:

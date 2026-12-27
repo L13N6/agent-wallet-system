@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { ethers } = require('ethers');
 
 const INTENT_TTL_MIN_MS = 60_000;
 const INTENT_TTL_MAX_MS = 15 * 60_000;
@@ -61,6 +62,24 @@ function validateIdentity(value, label) {
     throw new TypeError(label + ' must be a non-empty string of at most 128 characters');
   }
   return value;
+}
+
+function createEvmApprovalVerifier({ resolveOwnerAddress }) {
+  if (typeof resolveOwnerAddress !== 'function') {
+    throw new TypeError('resolveOwnerAddress callback is required');
+  }
+  return async function verifyEvmOwnerApproval({ ownerIdentity, approvalMessage, approvalProof }) {
+    if (!approvalMessage || !['approve', 'decline'].includes(approvalMessage.decision) ||
+        typeof approvalProof !== 'string') return false;
+    try {
+      const expectedAddress = await resolveOwnerAddress(ownerIdentity);
+      if (!ethers.isAddress(expectedAddress)) return false;
+      const recoveredAddress = ethers.verifyMessage(canonicalize(approvalMessage), approvalProof);
+      return ethers.getAddress(recoveredAddress) === ethers.getAddress(expectedAddress);
+    } catch (_) {
+      return false;
+    }
+  };
 }
 
 function publicIntent(intent) {
@@ -399,7 +418,9 @@ function createTransactionIntentService({
 
     const approvalMessage = {
       domain: 'Agent Wallet System',
-      purpose: 'Approve exactly one prepared wallet transaction',
+      purpose: decision === 'approve'
+        ? 'Approve exactly one prepared wallet transaction'
+        : 'Decline exactly one prepared wallet transaction',
       decision,
       intentId: intent.intentId,
       payloadHash: intent.payloadHash,
@@ -441,6 +462,7 @@ function createTransactionIntentService({
       throw new IntentError(409, 'Transaction intent integrity check failed before execution');
     }
     intent = await transition(intent, 'approved', 'executing');
+    let executionReturned = false;
     try {
       const transactionResult = await execute({
         intentId: intent.intentId,
@@ -448,6 +470,7 @@ function createTransactionIntentService({
         payloadHash: intent.payloadHash,
         ownerApproval: approvalMessage
       });
+      executionReturned = true;
       try {
         assertNoSecretFields(transactionResult);
       } catch (_) {
@@ -467,7 +490,11 @@ function createTransactionIntentService({
       intent = await transition(intent, 'executing', result.status, { transactionResult: result });
       return publicIntent(intent);
     } catch (error) {
-      const ambiguous = error?.broadcastAttempted === true || error?.executionOutcomeUnknown === true;
+      // Once the executor returned, a later persistence/serialization failure cannot
+      // prove that no broadcast occurred. Unknown is safer than releasing its reservation.
+      const ambiguous = executionReturned ||
+        error?.broadcastAttempted !== false ||
+        error?.executionOutcomeUnknown === true;
       const status = ambiguous ? 'execution_unknown' : 'failed';
       intent = await transition(intent, 'executing', status, {
         failure: ambiguous
@@ -495,5 +522,6 @@ module.exports = {
   createMemoryIntentStore,
   createDynamoDbIntentStore,
   createTransactionIntentService,
-  publicIntent
+  publicIntent,
+  createEvmApprovalVerifier
 };

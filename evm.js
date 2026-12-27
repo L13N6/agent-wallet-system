@@ -348,7 +348,7 @@ async function releasePreparedTransfer(executionPayload) {
   });
 }
 
-async function executePreparedTransfer(executionPayload, password, payloadHash, options = {}) {
+async function executePreparedTransferInternal(executionPayload, password, payloadHash, options = {}) {
   if (!executionPayload || executionPayload.family !== 'evm' || executionPayload.version !== 1) throw new Error('Invalid prepared EVM transaction payload');
   if (digest(executionPayload) !== payloadHash) throw new Error('Prepared EVM transaction payload hash mismatch');
   const network = String(executionPayload.network || '').toLowerCase();
@@ -377,6 +377,7 @@ async function executePreparedTransfer(executionPayload, password, payloadHash, 
     let broadcastAttempted = false;
     try {
       broadcastAttempted = true;
+      options.onBroadcastAttempt?.();
       const transaction = await wallet.sendTransaction({ to: executionPayload.to, value, ...txOverrides });
       const result = { status: 'submitted', txHash: transaction.hash, network, chainId: config.chainId.toString() };
       try {
@@ -417,6 +418,7 @@ async function executePreparedTransfer(executionPayload, password, payloadHash, 
     let broadcastAttempted = false;
     try {
       broadcastAttempted = true;
+      options.onBroadcastAttempt?.();
       const transaction = await token.transfer(recipient, value, txOverrides);
       const result = { status: 'submitted', txHash: transaction.hash, network, chainId: config.chainId.toString(), tokenAddress };
       try {
@@ -434,6 +436,21 @@ async function executePreparedTransfer(executionPayload, password, payloadHash, 
   }
 
   throw new Error('Unsupported prepared EVM transaction kind');
+}
+
+async function executePreparedTransfer(executionPayload, password, payloadHash, options = {}) {
+  let broadcastAttempted = false;
+  const wrappedOptions = {
+    ...options,
+    onBroadcastAttempt: () => { broadcastAttempted = true; }
+  };
+  try {
+    return await executePreparedTransferInternal(executionPayload, password, payloadHash, wrappedOptions);
+  } catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    failure.broadcastAttempted = broadcastAttempted;
+    throw failure;
+  }
 }
 
 module.exports = { NETWORKS, getNetworkConfig, getProvider, assertNetwork, getBalance, buildContractTx, callContractReadOnly, transferNative, transferToken, prepareTransferIntent, revalidatePreparedTransfer, releasePreparedTransfer, executePreparedTransfer };

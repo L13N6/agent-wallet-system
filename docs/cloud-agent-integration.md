@@ -2,9 +2,9 @@
 
 ## Status
 
-The repository now includes a serverless-compatible HTTP handler and OpenAPI contract for **read-only cloud agent access**. This is the first cloud integration layer; it is not yet a complete cloud wallet deployment. Local agents continue to use createAgentAdapter() directly and retain the existing read/write operations behind the host's credential and approval callbacks.
+The repository includes three separate serverless-compatible handlers: the read-only API, a cloud-agent transaction-intent API, and an owner-approval API. EVM native-asset and ERC-20 transfers now have policy-bound prepare/execute callbacks. This is application code for serverless runtimes, not a deploy-ready cloud stack. Local agents continue to use createAgentAdapter() directly.
 
-The cloud API deliberately does not expose transfers, swaps, bridges, wallet creation/import/deletion, policy writes, or approval bypasses. Those operations require a separate asynchronous transaction-intent workflow that binds owner approval to the exact network, wallet, recipient, token, amount, fee limits, and calldata before broadcast.
+The read-only handler remains GET-only. State-changing requests must use the separate transaction-intent handler and owner-approval handler. They bind the owner decision to the exact prepared payload hash, policy hash, one-time nonce, owner identity, decision and expiry. Cloud EVM transfers fail closed when the wallet policy file is missing or changes after approval.
 
 ## API surface
 
@@ -82,8 +82,76 @@ The service marks an unknown broadcast outcome as execution_unknown and explicit
 
 For serverless persistence, createDynamoDbIntentStore() accepts an AWS SDK v3 DynamoDB client and GetCommand, TransactWriteCommand and UpdateCommand constructors by dependency injection. It stores the intent record and agent-scoped idempotency item using a DynamoDB transaction, then uses a conditional status update to serialize approvals/execution. The table must have string partition key pk and string sort key sk; enable TTL on the numeric ttl attribute. The in-memory store is for tests only.
 
+
+## EVM transaction handler wiring
+
+The EVM cloud executor is exported through createEvmIntentCallbacks(). It retrieves the encrypted wallet-store password from a trusted backend provider separately for preparation and execution; it never accepts a password or key from an agent request.
+
+The following example shows the intended composition. It is a wiring example, not a complete AWS deployment; the owner identity provider, EIP-191 signature UI, secret provider, IAM role and API Gateway authorizers must be supplied by the deployment.
+
+```javascript
+const {
+  transactionIntents,
+  createEvmIntentCallbacks,
+  createAgentTransactionHandler,
+  createOwnerApprovalHandler
+} = require('./index');
+
+const {
+  createDynamoDbIntentStore,
+  createTransactionIntentService,
+  createEvmApprovalVerifier
+} = transactionIntents;
+
+const store = createDynamoDbIntentStore({
+  client: dynamoDbDocumentClient,
+  commands: {
+    GetCommand,
+    TransactWriteCommand,
+    UpdateCommand
+  },
+  tableName: process.env.INTENT_TABLE
+});
+
+const evmCallbacks = createEvmIntentCallbacks({
+  getPassword: async ({ walletName, network, purpose }) =>
+    secretProvider.getWalletStorePassword({ walletName, network, purpose })
+});
+
+const service = createTransactionIntentService({
+  store,
+  ownerId: process.env.OWNER_EVM_ADDRESS,
+  prepare: evmCallbacks.prepare,
+  execute: evmCallbacks.execute,
+  revalidatePolicy: evmCallbacks.revalidatePolicy,
+  releaseReservations: evmCallbacks.releaseReservations,
+  verifyApproval: createEvmApprovalVerifier({
+    resolveOwnerAddress: async (ownerIdentity) =>
+      ownerIdentityProvider.resolveEvmAddress(ownerIdentity)
+  })
+});
+
+exports.agent = createAgentTransactionHandler({
+  service,
+  bearerToken: await secretProvider.getAgentApiToken(),
+  agentIdentity: 'muse-cloud-agent'
+});
+
+exports.owner = createOwnerApprovalHandler({
+  service,
+  authenticateOwner: async (event) =>
+    ownerIdentityProvider.authenticateOwnerSession(event)
+});
+```
+
+Install/inject AWS SDK v3 DynamoDB document-client command constructors in the deployment package. The package does not bundle AWS infrastructure or the AWS SDK. The agent and owner routes should be separate API Gateway integrations (or separate functions) with independent authentication: the agent uses its high-entropy bearer token, while the owner endpoint uses an owner session/JWT/WebAuthn authorizer. Do not pass an owner session token to the agent model.
+
+For EVM signature approval, the owner review page obtains the matching `approval.messages.approve` or `approval.messages.decline` object from GET /v1/owner/transaction-intents/{intentId}. The owner wallet signs `transactionIntents.canonicalize(message)` with EIP-191 `personal_sign` / `signMessage`; send the resulting signature as approvalProof. The built-in createEvmApprovalVerifier() recovers the signer and compares it with the trusted address returned by resolveOwnerAddress(). The owner portal must show the full network, chain ID, sender, recipient, asset/token, amount, maximum estimated fee and decision before asking the wallet to sign. The owner-authentication callback and the signature resolver must both map to the same owner identity.
+
+EVM cloud transaction preparation supports only native-asset and ERC-20 transfers. ERC-20 policy entries use the lower-case token contract address as the asset key, and token decimals above 18 are rejected by this cloud path. The service returns `submitted` and a transaction hash after broadcast acceptance; confirmation/receipt polling is not yet integrated into this handler. Solana, Sui, Bitcoin, Uniswap swaps and LI.FI bridges are not enabled through the cloud transaction path yet.
+
+Any execution error without an explicit `broadcastAttempted: false` marker is treated as ambiguous. A transaction result that was returned by the executor but could not be persisted is also marked `execution_unknown`; reservations are not released in that case. Reconcile the chain before attempting recovery. A known pre-broadcast error may safely release a reservation.
+
 ## Current limitations and next milestone
 
-This stage does not ship an AWS SAM/CloudFormation deployment, a DynamoDB storage driver, a hosted owner portal, a transaction-intent queue, asynchronous approval callbacks, tenant isolation, or automated cloud infrastructure tests. EFS is a reference option for retaining the existing encrypted file store, not a claim that the current wallet store has been validated for multi-tenant production concurrency.
-
-The next cloud milestone should implement persisted transaction intents with one-time nonce, expiry, idempotency, exact-payload digest, owner authentication, approval/rejection callbacks, and a separate executor. Only after those tests pass should cloud write endpoints be added to OpenAPI.
+The repository does not yet ship an AWS SAM/CloudFormation deployment, automated DynamoDB table provisioning, an owner approval web portal, API Gateway authorizers, distributed rate limiting, tenant isolation, or production receipt reconciliation. EFS is a reference option for the existing file-backed wallet/policy/audit data, not a claim that the wallet store has been validated for multi-tenant production concurrency. The DynamoDB intent table stores transaction-intent state only; it does not replace the encrypted wallet store or policy/audit files.

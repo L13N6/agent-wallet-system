@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const {
   createMemoryIntentStore,
   createTransactionIntentService,
+  createEvmApprovalVerifier,
+  canonicalize,
   digest
 } = require('../transaction-intents');
 const {
@@ -20,7 +22,8 @@ const REQUEST = { operation: 'evm.transferNative', walletName: 'main', network: 
 
 function fixture(overrides = {}) {
   const events = [];
-  const store = createMemoryIntentStore();
+  const { store: suppliedStore, ...callbackOverrides } = overrides;
+  const store = suppliedStore || createMemoryIntentStore();
   const callbacks = {
     prepare: async ({ request }) => ({
       summary: { operation: request.operation, network: request.network, to: request.to, amount: request.amount, asset: 'ETH', estimatedFee: '0.00002' },
@@ -243,4 +246,100 @@ test('approval HTTP route requires exactly one proof field and owner authenticat
 
 test('canonical payload digest is stable across object key order', () => {
   assert.equal(digest({ b: 2, a: 1 }), digest({ a: 1, b: 2 }));
+});
+
+
+test('EVM approval verifier accepts only the signature for the exact approval message', async () => {
+  const { Wallet } = require('ethers');
+  const owner = Wallet.createRandom();
+  const verifyApproval = createEvmApprovalVerifier({
+    resolveOwnerAddress: async (ownerId) => ownerId
+  });
+  const message = {
+    domain: 'Agent Wallet System',
+    purpose: 'Approve exactly one prepared wallet transaction',
+    decision: 'approve',
+    intentId: ID,
+    payloadHash: 'a'.repeat(64),
+    policyHash: 'b'.repeat(64),
+    nonce: 'unique-one-time-nonce',
+    ownerId: owner.address,
+    expiresAt: Date.now() + 60_000
+  };
+  const signature = await owner.signMessage(canonicalize(message));
+  assert.equal(await verifyApproval({
+    ownerIdentity: owner.address, approvalMessage: message, approvalProof: signature
+  }), true);
+  assert.equal(await verifyApproval({
+    ownerIdentity: owner.address,
+    approvalMessage: { ...message, decision: 'decline' },
+    approvalProof: signature
+  }), false);
+  assert.equal(await verifyApproval({
+    ownerIdentity: '0x0000000000000000000000000000000000000001',
+    approvalMessage: message, approvalProof: signature
+  }), false);
+});
+
+test('approval verifier message exactly matches the owner review decline challenge', async () => {
+  const captured = [];
+  const { service } = fixture({
+    verifyApproval: async ({ approvalMessage }) => { captured.push(approvalMessage); return true; }
+  });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000017'
+  });
+  const ownerView = await service.getForOwner(OWNER, intent.intentId);
+  await service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId,
+    decision: 'decline', approvalProof: 'any-valid-proof-value'
+  });
+  assert.deepEqual(captured[0], ownerView.approval.messages.decline);
+});
+
+test('executor error explicitly marked pre-broadcast safely fails and releases reservation', async () => {
+  const { service, store, events } = fixture({
+    execute: async () => {
+      const error = new Error('Preflight failed before send');
+      error.broadcastAttempted = false;
+      throw error;
+    }
+  });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000018'
+  });
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId,
+    decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), { statusCode: 502 });
+  assert.equal((await store.get(intent.intentId)).status, 'failed');
+  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'execution-failed-before-broadcast'));
+});
+
+test('storage failure after executor returns a transaction is marked unknown and never releases funds', async () => {
+  const base = createMemoryIntentStore();
+  let failSubmittedTransition = true;
+  const store = {
+    get: (...args) => base.get(...args),
+    getByIdempotency: (...args) => base.getByIdempotency(...args),
+    create: (...args) => base.create(...args),
+    transition: async (...args) => {
+      const nextIntent = args[2];
+      if (nextIntent.status === 'submitted' && failSubmittedTransition) {
+        failSubmittedTransition = false;
+        throw new Error('DynamoDB timeout after broadcast result');
+      }
+      return base.transition(...args);
+    }
+  };
+  const { service, events } = fixture({ store });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000019'
+  });
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER, intentId: intent.intentId,
+    decision: 'approve', approvalProof: 'valid-proof-approve'
+  }), { statusCode: 202 });
+  assert.equal((await store.get(intent.intentId)).status, 'execution_unknown');
+  assert.equal(events.some(([name]) => name === 'release'), false);
 });
