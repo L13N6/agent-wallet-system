@@ -58,7 +58,7 @@ test('legacy wallet-store format remains readable and migrates on next save', ()
 });
 
 test('wallet metadata is persisted and wallet deletion is explicit', () => {
-  const password = 'this-is-a-test-password';
+  const password = 'legacy-password';
   store.saveWallet('meta-wallet', 'bitcoin', 'f'.repeat(64), null, password, { network: 'testnet', derivationPath: 'bip84-test' });
   const item = store.listWallets(password).find((wallet) => wallet.name === 'meta-wallet');
   assert.equal(item.network, 'testnet');
