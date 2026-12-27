@@ -99,6 +99,19 @@ test('LI.FI token approval spender must be a published Diamond or Permit2Proxy',
   );
 });
 
+test('Uniswap approval cleanup is a no-op when the allowance is already zero', async () => {
+  const result = await uniswap.revokeRouterAllowance({
+    inputToken: { allowance: async () => 0n },
+    provider: {},
+    wallet: { address: '0x0000000000000000000000000000000000000001' },
+    walletName: 'test-wallet',
+    network: 'base',
+    asset: 'TEST',
+    chosenRouter: '0x0000000000000000000000000000000000000002'
+  });
+  assert.deepEqual(result, { revoked: false, alreadyZero: true });
+});
+
 test('Uniswap confirmation adapter passes prompt in the documented field', async () => {
   let received;
   await uniswap.confirm({
