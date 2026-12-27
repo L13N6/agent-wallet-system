@@ -238,10 +238,27 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
   const sent = await token.approve(spender, amount, { gasLimit: gasLimitWithBuffer });
   const receipt = await sent.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token approval transaction failed');
-  const resultingAllowance = await token.allowance(wallet.address, spender);
-  if (resultingAllowance < amount) throw new Error('LI.FI exact token allowance was not established');
-  recordAudit({ type: 'token.approval', walletName, network, asset: quote.action.fromToken.symbol || 'TOKEN', amount: amount.toString(), to: spender, txHash: sent.hash, status: 'success' });
-  return { tokenAddress, spender, amount, symbol: quote.action.fromToken.symbol || 'TOKEN' };
+  const approval = { tokenAddress, spender, amount, symbol: quote.action.fromToken.symbol || 'TOKEN' };
+  try {
+    const resultingAllowance = await token.allowance(wallet.address, spender);
+    if (resultingAllowance < amount) throw new Error('LI.FI exact token allowance was not established');
+  } catch (verificationError) {
+    try {
+      await revokeLifiApproval({ wallet, provider, approval, walletName, network });
+    } catch (cleanupError) {
+      throw new Error(
+        verificationError.message + '; SAFETY WARNING: the newly created LI.FI token allowance may remain active because verification and automatic revocation failed: ' + cleanupError.message,
+        { cause: verificationError }
+      );
+    }
+    throw verificationError;
+  }
+  try {
+    recordAudit({ type: 'token.approval', walletName, network, asset: approval.symbol, amount: amount.toString(), to: spender, txHash: sent.hash, status: 'success' });
+  } catch (auditError) {
+    approval.auditWarning = auditError.message;
+  }
+  return approval;
 }
 
 async function revokeLifiApproval({ wallet, provider, approval, walletName, network }) {
@@ -270,11 +287,16 @@ async function revokeLifiApproval({ wallet, provider, approval, walletName, netw
   if (!receipt || receipt.status !== 1) throw new Error('LI.FI approval revocation transaction failed');
   const finalAllowance = await token.allowance(wallet.address, approval.spender);
   if (finalAllowance !== 0n) throw new Error('LI.FI token allowance remained non-zero after revocation');
-  recordAudit({
-    type: 'token.approval-revoked', walletName, network, asset: approval.symbol,
-    amount: '0', to: approval.spender, txHash: sent.hash, status: 'success'
-  });
-  return { revoked: true, txHash: sent.hash };
+  let auditWarning;
+  try {
+    recordAudit({
+      type: 'token.approval-revoked', walletName, network, asset: approval.symbol,
+      amount: '0', to: approval.spender, txHash: sent.hash, status: 'success'
+    });
+  } catch (auditError) {
+    auditWarning = auditError.message;
+  }
+  return { revoked: true, txHash: sent.hash, ...(auditWarning ? { auditWarning } : {}) };
 }
 async function executeQuote(options) {
   if (!options.quoteResult || options.quoteResult.provider !== 'lifi' || !options.quoteResult.request) throw new Error('Pass the quoteResult returned by getQuote()');
@@ -314,6 +336,7 @@ async function executeQuote(options) {
   let sourceReceipt = null;
   try {
     approval = await approveIfRequired({ wallet, provider, quote: fresh, network: sourceNetwork, walletName: options.walletName, options });
+    if (approval?.auditWarning) throw new Error('LI.FI approval succeeded but the audit log could not be written: ' + approval.auditWarning);
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
   await provider.call(tx);
   const gasEstimate = await provider.estimateGas(tx);
