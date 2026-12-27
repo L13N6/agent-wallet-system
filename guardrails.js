@@ -118,7 +118,10 @@ function sumDailySpend(history, details, startMs, now) {
     sameSpendKey(event, details) && Date.parse(event.at) >= startMs
   );
   const used = broadcasts.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);
-  const committed = new Set(broadcasts.map((event) => event.reservationId).filter(Boolean));
+  const committed = new Set(history.filter((event) =>
+    SPEND_EVENT_TYPES.has(event.type) && event.status !== 'failed' &&
+    sameSpendKey(event, details) && event.reservationId
+  ).map((event) => event.reservationId));
   const pending = history.filter((event) =>
     event.type === 'spend.reserved' && sameSpendKey(event, details) &&
     Date.parse(event.at) <= now && Number(event.expiresAt) > now &&
