@@ -8,6 +8,16 @@ const { assertTransferAllowed, recordAudit } = require('./guardrails');
 
 const API_BASE = 'https://li.quest/v1';
 const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000';
+const NATIVE_TOKEN_ALIASES = new Set([
+  NATIVE_TOKEN,
+  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+]);
+
+function sameTokenAddress(left, right) {
+  const a = String(left || '').toLowerCase();
+  const b = String(right || '').toLowerCase();
+  return NATIVE_TOKEN_ALIASES.has(a) && NATIVE_TOKEN_ALIASES.has(b) ? true : a === b;
+}
 const ERC20_ABI = [
   'function decimals() view returns (uint8)',
   'function symbol() view returns (string)',
@@ -120,8 +130,8 @@ async function executeQuote(options) {
   if (Number(fresh.action.fromChainId) !== Number(fromConfig.chainId) || Number(fresh.action.toChainId) !== Number(toConfig.chainId)) throw new Error('Fresh LI.FI quote chain IDs mismatch');
   if (fresh.action.fromAddress?.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('Fresh quote sender mismatch');
   if (!fresh.action.toAddress || fresh.action.toAddress.toLowerCase() !== String(original.request.toAddress).toLowerCase()) throw new Error('Fresh quote recipient does not match the requested destination');
-  if (String(fresh.action.fromToken?.address || '').toLowerCase() !== String(original.request.fromToken).toLowerCase()) throw new Error('Fresh quote input token does not match the requested token');
-  if (String(fresh.action.toToken?.address || '').toLowerCase() !== String(original.request.toToken).toLowerCase()) throw new Error('Fresh quote output token does not match the requested token');
+  if (!sameTokenAddress(fresh.action.fromToken?.address, original.request.fromToken)) throw new Error('Fresh quote input token does not match the requested token');
+  if (!sameTokenAddress(fresh.action.toToken?.address, original.request.toToken)) throw new Error('Fresh quote output token does not match the requested token');
   if (BigInt(fresh.action.fromAmount) !== BigInt(original.request.fromAmount)) throw new Error('Fresh quote input amount does not match the requested amount');
   const request = fresh.transactionRequest;
   if (!ethers.isAddress(request.to) || !/^0x[0-9a-fA-F]*$/.test(request.data || '0x')) throw new Error('LI.FI returned an invalid transaction request');
