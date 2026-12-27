@@ -32,14 +32,19 @@ async function confirm(options, phrase, message) {
     if (await options.confirm({ phrase, message }) !== true) throw new Error('Transaction cancelled');
     return;
   }
-  if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) {
-    throw new Error('Transaction cancelled');
-  }
+  if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
 }
 
 function requiredAddress(value, label) {
   if (!ethers.isAddress(value)) throw new Error('Invalid ' + label + ' address');
   return ethers.getAddress(value);
+}
+
+async function getFeePerGas(provider) {
+  const feeData = await provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
+  if (!feePerGas) throw new Error('RPC did not return a usable gas price');
+  return feePerGas;
 }
 
 async function swap(options = {}) {
@@ -58,9 +63,7 @@ async function swap(options = {}) {
     deadlineSeconds = 1200
   } = options;
 
-  if (!walletName || !password) {
-    throw new Error('Use an encrypted-store walletName and password; raw keys and .env keys are disabled');
-  }
+  if (!walletName || !password) throw new Error('Use an encrypted-store walletName and password; raw keys and .env keys are disabled');
   if (typeof amountText !== 'string') throw new Error('amountIn must be a decimal string');
   const slippageBps = validateSlippageBps(requestedSlippage, 100);
   if (!Number.isInteger(deadlineSeconds) || deadlineSeconds < 60 || deadlineSeconds > 3600) {
@@ -75,9 +78,7 @@ async function swap(options = {}) {
   }
 
   const walletData = loadWallet(walletName, password);
-  if (walletData.chain && walletData.chain !== 'evm') {
-    throw new Error('Selected wallet is not an EVM wallet');
-  }
+  if (walletData.chain && walletData.chain !== 'evm') throw new Error('Selected wallet is not an EVM wallet');
   const wallet = new ethers.Wallet(walletData.privateKey, provider);
   const chosenRouter = requiredAddress(routerAddress || (network === 'base' ? BASE_ROUTER : ''), 'router');
   const chosenTokenIn = requiredAddress(tokenIn || '', 'input token');
@@ -105,6 +106,7 @@ async function swap(options = {}) {
     outputToken.symbol().catch(() => 'WRAPPED')
   ]);
   if (Number(inputDecimals) > 36 || Number(outputDecimals) > 36) throw new Error('Unsupported token decimals');
+
   const amountIn = parseUnitsExact(amountText, Number(inputDecimals));
   const balance = await inputToken.balanceOf(wallet.address);
   if (balance < amountIn) throw new Error('Insufficient ' + inputSymbol + ' balance');
@@ -127,27 +129,31 @@ async function swap(options = {}) {
   console.log('Deadline: ' + new Date(deadline * 1000).toISOString());
 
   if (needsApproval) {
-    const feeData = await provider.getFeeData();
-    const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
-    if (!feePerGas) throw new Error('RPC did not return a usable gas price');
-    const approvalGas = await inputToken.approve.estimateGas(chosenRouter, amountIn);
-    const approvalFee = approvalGas * 120n / 100n * feePerGas;
     if (allowance > 0n) {
       const resetGas = await inputToken.approve.estimateGas(chosenRouter, 0n);
-      const requiredFee = (resetGas * 120n / 100n + approvalGas * 120n / 100n) * feePerGas;
-      if (await provider.getBalance(wallet.address) < requiredFee) throw new Error('Insufficient native balance for approval gas');
-    } else if (await provider.getBalance(wallet.address) < approvalFee) {
-      throw new Error('Insufficient native balance for approval gas');
-    }
-
-    console.log('Allowance is insufficient. Approval will be limited to the exact input amount.');
-    await confirm(options, 'APPROVE', 'Approve exactly ' + amountText + ' ' + inputSymbol + ' for router ' + chosenRouter);
-    if (allowance > 0n) {
-      const resetTx = await inputToken.approve(chosenRouter, 0n);
+      const resetFee = resetGas * 120n / 100n * await getFeePerGas(provider);
+      if (await provider.getBalance(wallet.address) < resetFee) {
+        throw new Error('Insufficient native balance to reset the existing token allowance');
+      }
+      console.log('Existing non-zero allowance must be reset before setting a new exact allowance.');
+      console.log('Estimated reset gas: ' + ethers.formatEther(resetFee) + ' ' + config.symbol);
+      await confirm(options, 'RESET APPROVAL', 'Reset the existing allowance for router ' + chosenRouter + ' to zero');
+      const resetTx = await inputToken.approve(chosenRouter, 0n, { gasLimit: resetGas * 120n / 100n });
       const resetReceipt = await resetTx.wait();
       if (!resetReceipt || resetReceipt.status !== 1) throw new Error('Allowance reset failed');
+      allowance = await inputToken.allowance(wallet.address, chosenRouter);
+      if (allowance !== 0n) throw new Error('Allowance was not reset to zero');
     }
-    const approvalTx = await inputToken.approve(chosenRouter, amountIn);
+
+    const approvalGas = await inputToken.approve.estimateGas(chosenRouter, amountIn);
+    const approvalFee = approvalGas * 120n / 100n * await getFeePerGas(provider);
+    if (await provider.getBalance(wallet.address) < approvalFee) {
+      throw new Error('Insufficient native balance for exact token approval gas');
+    }
+    console.log('Approval will be limited to exactly ' + amountText + ' ' + inputSymbol + '.');
+    console.log('Estimated approval gas: ' + ethers.formatEther(approvalFee) + ' ' + config.symbol);
+    await confirm(options, 'APPROVE', 'Approve exactly ' + amountText + ' ' + inputSymbol + ' for router ' + chosenRouter);
+    const approvalTx = await inputToken.approve(chosenRouter, amountIn, { gasLimit: approvalGas * 120n / 100n });
     const approvalReceipt = await approvalTx.wait();
     if (!approvalReceipt || approvalReceipt.status !== 1) throw new Error('Token approval failed');
     allowance = await inputToken.allowance(wallet.address, chosenRouter);
@@ -155,21 +161,12 @@ async function swap(options = {}) {
   }
 
   const swapRequest = await router.swapExactTokensForETH.populateTransaction(
-    amountIn,
-    amountOutMin,
-    path,
-    wallet.address,
-    deadline
+    amountIn, amountOutMin, path, wallet.address, deadline
   );
   const estimatedGas = await provider.estimateGas({ ...swapRequest, from: wallet.address });
   const gasLimit = estimatedGas * 120n / 100n;
-  const feeData = await provider.getFeeData();
-  const feePerGas = feeData.maxFeePerGas || feeData.gasPrice;
-  if (!feePerGas) throw new Error('RPC did not return a usable gas price');
-  const estimatedFee = gasLimit * feePerGas;
-  if (await provider.getBalance(wallet.address) < estimatedFee) {
-    throw new Error('Insufficient native balance for swap gas');
-  }
+  const estimatedFee = gasLimit * await getFeePerGas(provider);
+  if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for swap gas');
 
   console.log('Estimated swap gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
   await confirm(options, 'SWAP', 'Execute swap with minimum output ' + ethers.formatUnits(amountOutMin, Number(outputDecimals)) + ' ' + outputSymbol);
