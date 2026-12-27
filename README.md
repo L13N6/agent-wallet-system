@@ -17,7 +17,8 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
-- **Cloud Agent / Muse API**: A remote Agent Wallet System signer exposes OpenAPI transaction intents and a separate Muse Sensitive Write finalizer. The isolated backend—not the user wallet—signs and broadcasts with the agent's own wallet after the per-use Sentinel gate, exact-summary integrity check and wallet-policy validation. Muse never receives the private key or wallet-store password.
+- **Muse Code workspace wallet**: A local stdio MCP server runs inside the project workspace. Encrypted wallet storage, spending policy and audit data stay in `.agent-wallet-system/`; Muse can create its agent wallet and sign/broadcast policy-bounded EVM transfers without a separate VPS or a user's browser-wallet signature.
+- **Optional remote Agent Wallet API**: Existing OpenAPI transaction-intent and remote-signer components remain available for deployments that intentionally use a separate backend. They are not required for Muse workspace mode.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
 ## Supported Networks
@@ -79,15 +80,20 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | solana.js | Solana wallet loading, SOL balances and transfers, plus classic SPL Token transfers. |
 | uniswap-swap.js | Quote-first Uniswap V2-compatible swap engine with exact approvals and slippage protection. |
 | agent-adapter.js | Framework-neutral bridge for agent-hosted secret retrieval and user confirmation callbacks. |
+| muse-mcp-server.js | Workspace-local Muse Code stdio MCP server for wallet bootstrap, EVM reads, policy-bounded transfers and audit access. |
 | agent-api.js | Serverless-compatible, bearer-authenticated read-only HTTP handler for cloud agents. |
 | wallet-cli.js | Interactive command-line interface for EVM and Solana operations. |
 | generate.js / generate-solana.js | EVM and Solana wallet generation. |
 | recovery.js | Explicitly confirmed recovery-material export for offline backup. |
 | index.js | CommonJS entry point for all modules. |
 
-## Cloud Agent API
+## Muse Code workspace integration
 
-The read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. Separate transaction-intent handlers support policy-bound EVM transfer preparation and a finalizer intended for Muse Sensitive Write review. The finalizer must not be classified as an ordinary Write or allowed without per-use approval.
+The recommended Muse Code path is the local MCP server documented in [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md). It stores encrypted wallet data, policy and audit logs in the workspace and signs EVM native/ERC-20 transfers locally. No VPS, remote signer API or external secret manager is required. The bridge enforces per-transaction and daily spend limits for every transfer and never returns private-key material through MCP.
+
+## Optional Cloud Agent API
+
+The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. Separate transaction-intent handlers support policy-bound EVM transfer preparation and a finalizer intended for Muse Sensitive Write review. This optional architecture uses a separately deployed backend and is not needed for workspace-native Muse operation.
 
 The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the focused Muse connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
 
@@ -102,7 +108,8 @@ See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
 ## Installation guides
 
 - [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
-- [Connect Muse to a remote Agent Wallet System signer](docs/INSTALL-MUSE-CLOUD.md). The wallet and signing keys stay on a separate backend host; Muse receives only the API connector.
+- [Connect Muse Code directly to a workspace-local agent wallet](docs/INSTALL-MUSE-WORKSPACE.md). No extra VPS or remote signer is needed.
+- [Optional: connect Muse to a remote Agent Wallet System signer](docs/INSTALL-MUSE-CLOUD.md). Use this only when a separate backend host is intentional.
 
 ## Requirements
 
@@ -116,13 +123,13 @@ npm run test:all
 
 ## Wallet Storage
 
-The default encrypted store is portable across agent frameworks:
+The generic CLI default encrypted store is portable across agent frameworks:
 
 ~~~text
 ~/.agent-wallet-system/wallets.enc
 ~~~
 
-Set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
+Muse workspace mode overrides the CLI default and stores wallet files under the project-local `.agent-wallet-system/` directory. For the generic CLI, set AGENT_WALLET_STORE to use a different location. To continue using a wallet store created by the earlier OpenClaw-specific version, point this variable to the existing file before running the v2 tools:
 
 ~~~bash
 export AGENT_WALLET_STORE="$HOME/.openclaw/skills/web3/wallets.enc"

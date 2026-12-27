@@ -124,7 +124,10 @@ async function transferNative(walletName, password, toAddress, amount, network =
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  const policyResult = await assertTransferAllowed({ walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' });
+  const policyResult = await assertTransferAllowed(
+    { walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' },
+    { requirePolicy: options.requirePolicy === true }
+  );
   console.log('To: ' + request.to);
   console.log('Amount: ' + amount + ' ' + config.symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
@@ -171,7 +174,10 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  const policyResult = await assertTransferAllowed({ walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' });
+  const policyResult = await assertTransferAllowed(
+    { walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' },
+    { requirePolicy: options.requirePolicy === true }
+  );
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
   console.log('To: ' + recipient);
   console.log('Amount: ' + amount + ' ' + symbol);

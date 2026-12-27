@@ -12,3 +12,6 @@ wallets.enc
 *.enc
 policy.json
 audit.log
+
+# Muse workspace wallet data (encrypted store, policy and audit log)
+.agent-wallet-system/

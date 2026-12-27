@@ -80,13 +80,19 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
         const password = await passwordFor(walletName, network, 'read-wallet');
         return evm.getBalance(walletName, password, network);
       },
-      async transferNative(walletName, to, amount, network = 'base') {
+      async transferNative(walletName, to, amount, network = 'base', options = {}) {
         const password = await passwordFor(walletName, network, 'sign-transaction');
-        return evm.transferNative(walletName, password, to, amount, network, { confirm });
+        return evm.transferNative(walletName, password, to, amount, network, {
+          confirm,
+          requirePolicy: options.requirePolicy === true
+        });
       },
-      async transferToken(walletName, token, to, amount, network = 'base') {
+      async transferToken(walletName, token, to, amount, network = 'base', options = {}) {
         const password = await passwordFor(walletName, network, 'sign-transaction');
-        return evm.transferToken(walletName, password, token, to, amount, network, { confirm });
+        return evm.transferToken(walletName, password, token, to, amount, network, {
+          confirm,
+          requirePolicy: options.requirePolicy === true
+        });
       },
       async swap(options) {
         const network = options.network || 'base';

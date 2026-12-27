@@ -1,6 +1,6 @@
 ---
 name: agent-wallet-system
-description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin. Use its JavaScript API or CLI for wallet management, balances, native/token transfers, Sui object reads, Bitcoin UTXOs, swaps/bridges, portfolio reads, security checks, spending policy and audit history.
+description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin, with a native Muse Code workspace MCP bridge. Use it for agent-owned wallet creation, balances, policy-bounded transfers, portfolio reads and audit history.
 ---
 
 # Agent Wallet System
@@ -10,7 +10,9 @@ description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bit
 - Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
 - Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
 - The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
-- The repository does not currently include an MCP server or vendor-specific plugin. Cloud agents can use the read-only REST handler and OpenAPI contract.
+- The repository includes `muse-mcp-server.js`, a local stdio MCP server for Muse Code. Its project skill lives under `.agents/skills/agent-wallet-system/`.
+- The Muse workspace bridge keeps wallet files under `.agent-wallet-system/`, not `$HOME/.agent-wallet-system/`. See `docs/INSTALL-MUSE-WORKSPACE.md`.
+- The remote cloud REST and transaction-intent API is optional and still requires a separately deployed backend.
 
 ## Install
 Requires Node.js 22 or newer:
@@ -79,6 +81,14 @@ node wallet-cli.js policy show
 EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, optimism, avalanche, avalanche-fuji, xlayer, xlayer-testnet, robinhood, robinhood-testnet, ink, ink-sepolia.
 
 Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoin addresses are native SegWit P2WPKH (BIP84).
+
+## Muse Code workspace mode
+
+For a local Muse Code agent wallet, configure the `agent-wallet-system` stdio server in the Muse Code `mcp_servers` settings, then use `wallet_bootstrap_testnet`, `wallet_list`, `wallet_address`, `evm_balance`, `evm_portfolio`, `evm_send_native`, `evm_send_token`, `wallet_policy_get` and `wallet_audit_list`. The local wallet data is stored in the workspace `.agent-wallet-system/` folder. The server asks for the encrypted-store password through a hidden controlling-terminal prompt when its process starts. Do not pass that password through environment variables, command arguments, project files or model prompts.
+
+The MCP bridge marks transactions as side-effecting tools. Muse Code host approval remains independent of the wallet signature. Use the Auto-review profile for judge-mediated approvals; it may still fall back to a human decision when a call is not eligible or the judge is unavailable. The wallet engine itself signs and broadcasts after the MCP call is admitted. This is local encrypted software custody, not a TEE or MPC.
+
+See `docs/INSTALL-MUSE-WORKSPACE.md` for setup.
 
 ## Cloud agent transaction intent and owner approval
 

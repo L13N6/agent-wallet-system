@@ -1,4 +1,6 @@
-# Muse.ai integration — remote agent signer
+# Muse.ai integration — optional remote agent signer
+
+> This guide describes the optional remote-backend architecture. It is not required for Muse Code workspace mode. When wallet data must stay inside the Muse project and no separate VPS is desired, use [INSTALL-MUSE-WORKSPACE.md](INSTALL-MUSE-WORKSPACE.md) instead.
 
 This is **not an installation inside the Muse workspace**. Muse is the agent runtime and connector client. The Agent Wallet System signer runs on a separate host controlled by the wallet operator (for example, a dedicated VPS or private cloud runtime). The private key, encrypted wallet store, password provider, policy and audit log stay on that signer host.
 
