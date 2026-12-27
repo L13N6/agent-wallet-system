@@ -1,16 +1,19 @@
 ---
 name: agent-wallet-system
-description: Muse profile boundary for Agent Wallet System. Prevent workspace-local private-key signing; use only an independent TEE/MPC signer integration for Muse transactions.
+description: Muse Cloud integration using the remote Agent Wallet System transaction-intent connector and a separately administered software signer.
 ---
 
-# Agent Wallet System — Muse profile
+# Agent Wallet System — Muse Cloud
 
-**Do not use workspace-local wallet signing in Muse.** The Muse profile is intentionally signerless because a local MCP child process can access the encrypted wallet file and decrypt the private key. That is still agent-controlled private-key custody, even if no secret is returned to the model.
+Use the remote transaction-intent connector in `openapi/muse-connector.yaml` for Muse transactions.
 
-- Do not register `local-agent-mcp-server.js` in Muse.
-- Do not create, import, unlock or decrypt an Agent Wallet System keystore in the Muse workspace.
-- The repository's `muse-mcp-server.js` is a fail-closed guard and exposes no wallet tools.
-- A Muse transaction integration requires an independent provider-managed TEE/MPC signer. Its private keys must remain outside the Muse workspace and outside agent-controlled processes.
-- The existing remote Agent Wallet API is a software signer running on a separate backend. Do not call it TEE/MPC custody unless a provider's actual protected signing boundary is independently verified.
+- Do not install or register `local-agent-mcp-server.js` in Muse.
+- Do not run a wallet-signing daemon in `~/workspace`. Muse workspace files and user-installed programs operate inside the agent runtime cell; a second process in that same cell does not form an isolated signer.
+- The active encrypted wallet store and wallet-store password provider belong on the separately administered signer backend.
+- The Muse Library may contain an encrypted backup copy at `~/workspace/AGENT-WALLET-SYSTEM/wallets.enc`, but never a plaintext private key, mnemonic, wallet-store password, or backend credential. The backup is not the active signer store.
+- Use the connector's two-step EVM transaction-intent flow. Present the complete immutable transaction summary before finalization.
+- The finalizer must be classified as Sensitive Write and require Sentinel authorization for each invocation. Never configure Always allow. Sentinel authorization is an action permission, not a browser-wallet signature.
+- The remote backend revalidates the immutable payload, expiry, allowlists, and wallet spending policy before signing and broadcasting.
+- This is remote software signing, not TEE/MPC custody. Do not claim hardware enclave or threshold protection.
 
-The repository does not currently bundle a provider-specific TEE/MPC connector. See `docs/INSTALL-MUSE-WORKSPACE.md` for this profile boundary and `docs/INSTALL-MUSE-CLOUD.md` for the separate software-signer architecture.
+See `docs/INSTALL-MUSE-WORKSPACE.md`, `docs/INSTALL-MUSE-CLOUD.md`, and `docs/cloud-agent-integration.md`.

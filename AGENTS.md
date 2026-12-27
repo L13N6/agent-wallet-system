@@ -10,7 +10,7 @@ Before every state-changing transaction:
 3. Parse token amounts as exact decimal strings.
 4. Simulate/estimate the transaction and check balances, fees and any required rent.
 5. Show the complete transaction summary, including fees and swap minimum output.
-6. For direct CLI operations, require the exact local-terminal confirmation phrase. For the explicitly opted-in local-agent MCP profile, autonomous signing is allowed only when mandatory per-transaction and daily limits are configured and enforced by the wallet engine; do not weaken those checks. Muse profile must never use the local signer.
+6. For direct CLI operations, require the exact local-terminal confirmation phrase. For the explicitly opted-in local-agent MCP profile, autonomous signing is allowed only when mandatory per-transaction and daily limits are configured and enforced by the wallet engine; do not weaken those checks. Muse must never use a signer process launched inside its runtime workspace. Use the remote transaction-intent backend and require Muse Sentinel Sensitive Write authorization for each finalizer invocation.
 7. Verify the final receipt/signature and report its identifier.
 
 A timeout or unknown transaction result is ambiguous. Query the relevant chain/explorer before retrying; do not submit a duplicate transaction because a client did not receive a response.

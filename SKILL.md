@@ -1,6 +1,6 @@
 ---
 name: agent-wallet-system
-description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin. Provides a workspace-local autonomous signing profile for trusted local agents and a separate signerless Muse profile.
+description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bitcoin. Provides autonomous signing for trusted local agents and a remote transaction-intent connector for Muse Cloud.
 ---
 
 # Agent Wallet System
@@ -12,8 +12,9 @@ description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bit
 - The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
 - The repository has two deliberately separate profiles: `local-agent` and `muse`.
 - `local-agent-mcp-server.js` is an opt-in local stdio MCP server for trusted local agents. It requires `AGENT_WALLET_PROFILE=local` and stores its wallet data in the selected project workspace.
-- `muse-mcp-server.js` is a signerless fail-closed guard. It must not load the wallet store or expose local signing tools. Muse requires an independent TEE/MPC signing provider; no provider-specific adapter is bundled yet.
-- The existing remote cloud API is a separately deployed software-signer architecture, not automatically TEE/MPC custody.
+- `muse-mcp-server.js` remains a fail-closed guard and must not load the wallet store. For Muse Cloud, use `openapi/muse-connector.yaml` with the separately deployed remote transaction-intent backend.
+- Do not run a signing daemon inside `~/workspace`: Muse's workspace files and user-installed tools execute inside the agent runtime cell. A separate process in that cell does not create a host-side security boundary.
+- The remote backend uses software signing, not TEE/MPC. Muse's finalizer must be classified as Sensitive Write and invoked with per-use Sentinel authorization.
 
 ## Install
 Requires Node.js 22 or newer:
@@ -89,9 +90,9 @@ For a trusted local agent, configure `local-agent-mcp-server.js` with `AGENT_WAL
 
 See `docs/INSTALL-LOCAL-AGENT.md` for setup.
 
-## Muse profile
+## Muse Cloud profile
 
-Muse mode is deliberately signerless. Do not register the local-agent MCP server in Muse. `muse-mcp-server.js` exposes no wallet tools and does not load wallet-store code. A Muse transaction integration requires an independent provider-managed TEE/MPC signer whose keys remain outside the workspace and agent-controlled processes. No provider-specific TEE/MPC connector is bundled yet. See `docs/INSTALL-MUSE-WORKSPACE.md`.
+Muse runs in a dedicated cloud VM, but the workspace and user-installed programs are inside Muse's agent runtime cell. Do not register `local-agent-mcp-server.js` or start a local signing daemon there; another process in the same cell is not an isolated signer. Use the remote transaction-intent connector in `openapi/muse-connector.yaml`. Its signer and encrypted active wallet store live on a separately administered backend. The finalizer is a Muse Sensitive Write and must require per-use Sentinel authorization. This is remote software signing, not TEE/MPC custody. An encrypted backup copy can be kept in the Muse Library workspace, but it is not the active signing store. See `docs/INSTALL-MUSE-WORKSPACE.md`.
 
 ## Cloud agent transaction intent and owner approval
 
