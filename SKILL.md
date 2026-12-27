@@ -52,7 +52,7 @@ node wallet-cli.js solana send <wallet> <network> <to> <amount>
 node wallet-cli.js solana send-token <wallet> <network> <mint> <to> <amount>
 ~~~
 
-EVM network keys: ethereum, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia.
+EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, optimism, robinhood, robinhood-testnet, ink, ink-sepolia.
 
 ## Generic agent adapter
 Provide callbacks from the host runtime:
@@ -78,7 +78,7 @@ The password provider must use a secure local credential mechanism. The confirma
 - Amounts are parsed from decimal strings using integer arithmetic.
 
 ## Supported networks
-- EVM: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain and Ink. Robinhood Chain Testnet and Ink Sepolia are also registered for testing.
+- EVM: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain and Ink. Ethereum Sepolia, Robinhood Chain Testnet and Ink Sepolia are registered for testing.
 - Solana: Mainnet, Devnet and Testnet.
 
 ## Support boundaries

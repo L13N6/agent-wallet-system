@@ -7,7 +7,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 ## Key Features
 
 - **Encrypted Wallet Storage**: AES-256-GCM encrypted wallet store with versioned format, legacy-store reading, atomic writes, process locking, symlink checks, and restricted local permissions.
-- **Multi-Chain EVM Support**: Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, and Ink, including supported testnets.
+- **Multi-Chain EVM Support**: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, and Ink, including supported testnets.
 - **Solana Support**: Native SOL transfers and classic SPL Token transfers using Solana's current web3.js v3-compatible token client.
 - **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and explicit approval.
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
@@ -22,6 +22,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 | Network | Chain ID | Native Gas Token | Default RPC |
 |---|---:|---|---|
 | Ethereum | 1 | ETH | https://eth.llamarpc.com |
+| Ethereum Sepolia | 11155111 | ETH | https://ethereum-sepolia-rpc.publicnode.com |
 | BNB Smart Chain | 56 | BNB | https://bsc-dataseed.binance.org |
 | Polygon | 137 | POL | https://polygon-rpc.com |
 | Base | 8453 | ETH | https://mainnet.base.org |
@@ -32,7 +33,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 | Ink | 57073 | ETH | https://rpc-gel.inkonchain.com |
 | Ink Sepolia | 763373 | ETH | https://rpc-gel-sepolia.inkonchain.com |
 
-Robinhood Chain's public RPC endpoints are rate-limited; use a dedicated provider endpoint for sustained or production workloads. Ink lists primary and secondary public RPC providers in its official network documentation.
+Ethereum Sepolia is an Ethereum testnet; Sepolia ETH has no mainnet value and should be used for development and test deployments. Its public RPC may be rate-limited, so use a dedicated provider for sustained testing. Robinhood Chain's public RPC endpoints are rate-limited; use a dedicated provider endpoint for sustained or production workloads. Ink lists primary and secondary public RPC providers in its official network documentation.
 
 ### Solana Networks
 
@@ -116,12 +117,13 @@ The recovery command requires the wallet password and the exact phrase EXPORT RE
 ### EVM balance and transfers
 
 ~~~bash
+node wallet-cli.js evm balance treasury-evm ethereum-sepolia
 node wallet-cli.js evm balance treasury-evm base
 node wallet-cli.js evm send-native treasury-evm robinhood 0xRecipient... 0.01
 node wallet-cli.js evm send-token treasury-evm ink 0xToken... 0xRecipient... 25.5
 ~~~
 
-The same EVM operations are available on Ethereum, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. RPC overrides are available through ETHEREUM_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, OPTIMISM_RPC_URL, ROBINHOOD_RPC_URL, ROBINHOOD_TESTNET_RPC_URL, INK_RPC_URL and INK_SEPOLIA_RPC_URL.
+The same EVM operations are available on Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. RPC overrides are available through ETHEREUM_RPC_URL, ETHEREUM_SEPOLIA_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, OPTIMISM_RPC_URL, ROBINHOOD_RPC_URL, ROBINHOOD_TESTNET_RPC_URL, INK_RPC_URL and INK_SEPOLIA_RPC_URL.
 
 ### Uniswap V2-compatible token swap
 

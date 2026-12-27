@@ -4,8 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getNetworkConfig, NETWORKS } = require('../evm');
 
-test('EVM registry contains the original networks plus Robinhood and Ink mainnets/testnets', () => {
+test('EVM registry contains the original networks plus Ethereum Sepolia, Robinhood and Ink mainnets/testnets', () => {
   assert.equal(getNetworkConfig('ethereum').chainId, 1n);
+  assert.equal(getNetworkConfig('ethereum-sepolia').chainId, 11155111n);
+  assert.equal(getNetworkConfig('ethereum-sepolia').symbol, 'ETH');
+  assert.equal(getNetworkConfig('ethereum-sepolia').rpcEnv, 'ETHEREUM_SEPOLIA_RPC_URL');
   assert.equal(getNetworkConfig('base').chainId, 8453n);
   assert.equal(getNetworkConfig('arbitrum').chainId, 42161n);
   assert.equal(getNetworkConfig('robinhood').chainId, 4663n);
