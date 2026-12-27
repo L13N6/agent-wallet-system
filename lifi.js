@@ -372,7 +372,11 @@ async function executeQuote(options) {
     expectedOutput: fresh.estimate.toAmount, minimumOutput: fresh.estimate.toAmountMin,
     status: sameChain ? 'confirmed' : 'source-confirmed-destination-pending'
   };
-  recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, reservationId: policyResult.reservationId, status: result.status });
+  try {
+    recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, reservationId: policyResult.reservationId, status: result.status });
+  } catch (auditError) {
+    result.auditWarning = 'LI.FI source transaction succeeded, but the audit log write failed: ' + auditError.message;
+  }
   if (approval) {
     try {
       await revokeLifiApproval({ wallet, provider, approval, walletName: options.walletName, network: sourceNetwork });
