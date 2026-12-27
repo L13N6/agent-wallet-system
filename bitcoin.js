@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -159,7 +159,7 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
       const { ask } = require('./wallet-store');
       if (await ask('Type SEND BTC to broadcast this transaction: ') !== 'SEND BTC') throw new Error('Transaction cancelled');
     }
-    assertSpendReservationActive(policyResult.reservationId, { walletName, network: `bitcoin-${config.network}`, asset: 'BTC' });
+    claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `bitcoin-${config.network}`, asset: 'BTC' });
     const txid = await provider.sendTx(tx.hex);
     recordAudit({ type: 'transfer.broadcast', walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, txHash: txid, fee: actualFee.toString(), reservationId: policyResult.reservationId, status: 'broadcast' });
     return { txid, network: config.network, feeSats: actualFee.toString(), status: 'broadcast' };
