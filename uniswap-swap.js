@@ -63,6 +63,8 @@ function assertTrustedRouter(network, address) {
   return true;
 }
 
+function shouldRefreshAllowance(currentAllowance) { return BigInt(currentAllowance) > 0n; }
+
 async function revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset, chosenRouter }) {
   const remaining = await inputToken.allowance(wallet.address, chosenRouter);
   if (remaining === 0n) return { revoked: false, alreadyZero: true };
@@ -168,7 +170,8 @@ async function swap(options = {}) {
   const amountOutMin = quotedOut * BigInt(10000 - slippageBps) / 10000n;
   const deadline = Math.floor(Date.now() / 1000) + deadlineSeconds;
   let allowance = await inputToken.allowance(wallet.address, chosenRouter);
-  const needsApproval = allowance < amountIn;
+  // Reset every pre-existing allowance so the swap only relies on a fresh exact approval.
+  const needsApproval = shouldRefreshAllowance(allowance);
   const policyResult = await assertTransferAllowed({ walletName, network, asset: inputSymbol, amount: amountText, to: wallet.address, operation: 'swap' });
 
   console.log('Network: ' + network + ' (chainId ' + chainId + ')');
@@ -308,4 +311,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter, revokeRouterAllowance };
+module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter, revokeRouterAllowance, shouldRefreshAllowance };
