@@ -193,14 +193,13 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
 function assertIntentRequestKeys(request, expectedOperation) {
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('A transaction request object is required');
   const allowed = expectedOperation === 'evm.transferNative'
-    ? ['operation', 'walletName', 'walletAddress', 'network', 'to', 'amount']
-    : ['operation', 'walletName', 'walletAddress', 'network', 'tokenAddress', 'to', 'amount'];
+    ? ['operation', 'walletName', 'network', 'to', 'amount']
+    : ['operation', 'walletName', 'network', 'tokenAddress', 'to', 'amount'];
   for (const key of Object.keys(request)) {
     if (!allowed.includes(key)) throw new Error('Unsupported transaction request field: ' + key);
   }
   if (request.operation !== expectedOperation) throw new Error('Unsupported EVM intent operation');
-  if (typeof request.walletName !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(request.walletName)) throw new Error('Invalid policy profile name');
-  if (request.walletAddress !== undefined && !ethers.isAddress(request.walletAddress)) throw new Error('Invalid external owner wallet address');
+  if (typeof request.walletName !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(request.walletName)) throw new Error('Invalid wallet name');
   if (typeof request.network !== 'string' || !request.network) throw new Error('An explicit EVM network is required');
   if (typeof request.amount !== 'string' || request.amount.length > 100) throw new Error('Amount must be a decimal string');
   if (!ethers.isAddress(request.to)) throw new Error('Invalid recipient address');
@@ -239,12 +238,7 @@ async function prepareTransferIntent(request, password, options = {}) {
   const config = getNetworkConfig(network);
   const provider = options.provider || getProvider(network);
   await assertNetwork(provider, network);
-  const wallet = options.wallet || (request.walletAddress
-    ? new ethers.VoidSigner(ethers.getAddress(request.walletAddress), provider)
-    : getSigner(request.walletName, password, provider));
-  if (request.walletAddress && ethers.getAddress(wallet.address) !== ethers.getAddress(request.walletAddress)) {
-    throw new Error('External signer address does not match the requested owner wallet');
-  }
+  const wallet = options.wallet || getSigner(request.walletName, password, provider);
   const recipient = ethers.getAddress(request.to);
   const feeData = await provider.getFeeData();
 
@@ -266,7 +260,6 @@ async function prepareTransferIntent(request, password, options = {}) {
       walletName: request.walletName, network, chainId: config.chainId.toString(),
       from: ethers.getAddress(wallet.address), to: recipient, amount: request.amount,
       asset: config.symbol, valueWei: value.toString(), gasLimit: gasLimit.toString(),
-      ownerTransaction: { to: recipient, data: '0x', value: value.toString() },
       feeType: fee.feeType,
       ...(fee.maxFeePerGas ? { maxFeePerGas: fee.maxFeePerGas } : {}),
       ...(fee.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fee.maxPriorityFeePerGas } : {}),
@@ -315,13 +308,7 @@ async function prepareTransferIntent(request, password, options = {}) {
     from: ethers.getAddress(wallet.address), to: recipient, tokenAddress,
     tokenSymbol: String(symbol).slice(0, 64), tokenDecimals,
     amount: request.amount, asset: policyAsset, value: value.toString(),
-    gasLimit: gasLimit.toString(),
-    ownerTransaction: {
-      to: tokenAddress,
-      data: new ethers.Interface(ERC20_ABI).encodeFunctionData('transfer', [recipient, value]),
-      value: '0'
-    },
-    feeType: fee.feeType,
+    gasLimit: gasLimit.toString(), feeType: fee.feeType,
     ...(fee.maxFeePerGas ? { maxFeePerGas: fee.maxFeePerGas } : {}),
     ...(fee.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fee.maxPriorityFeePerGas } : {}),
     ...(fee.gasPrice ? { gasPrice: fee.gasPrice } : {}),
@@ -338,32 +325,6 @@ async function prepareTransferIntent(request, password, options = {}) {
       gasLimit: gasLimit.toString()
     }
   };
-}
-
-function toOwnerWalletTransaction(executionPayload) {
-  if (!executionPayload || executionPayload.family !== 'evm' || executionPayload.version !== 1 ||
-      !executionPayload.ownerTransaction || !ethers.isAddress(executionPayload.from) ||
-      !ethers.isAddress(executionPayload.ownerTransaction.to) ||
-      typeof executionPayload.ownerTransaction.data !== 'string' ||
-      !/^0x(?:[0-9a-fA-F]{2})*$/.test(executionPayload.ownerTransaction.data)) {
-    throw new Error('Invalid unsigned external-wallet transaction payload');
-  }
-  const transaction = {
-    from: ethers.getAddress(executionPayload.from),
-    to: ethers.getAddress(executionPayload.ownerTransaction.to),
-    data: executionPayload.ownerTransaction.data,
-    value: ethers.toQuantity(BigInt(executionPayload.ownerTransaction.value)),
-    gas: ethers.toQuantity(BigInt(executionPayload.gasLimit))
-  };
-  if (executionPayload.feeType === 'eip1559') {
-    transaction.maxFeePerGas = ethers.toQuantity(BigInt(executionPayload.maxFeePerGas));
-    transaction.maxPriorityFeePerGas = ethers.toQuantity(BigInt(executionPayload.maxPriorityFeePerGas));
-  } else if (executionPayload.feeType === 'legacy') {
-    transaction.gasPrice = ethers.toQuantity(BigInt(executionPayload.gasPrice));
-  } else {
-    throw new Error('Unsupported external-wallet transaction fee type');
-  }
-  return transaction;
 }
 
 function revalidatePreparedTransfer(executionPayload, policyHash) {
@@ -492,4 +453,4 @@ async function executePreparedTransfer(executionPayload, password, payloadHash, 
   }
 }
 
-module.exports = { NETWORKS, getNetworkConfig, getProvider, assertNetwork, getBalance, buildContractTx, callContractReadOnly, transferNative, transferToken, prepareTransferIntent, toOwnerWalletTransaction, revalidatePreparedTransfer, releasePreparedTransfer, executePreparedTransfer };
+module.exports = { NETWORKS, getNetworkConfig, getProvider, assertNetwork, getBalance, buildContractTx, callContractReadOnly, transferNative, transferToken, prepareTransferIntent, revalidatePreparedTransfer, releasePreparedTransfer, executePreparedTransfer };
