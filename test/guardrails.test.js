@@ -36,6 +36,28 @@ test('recipient allowlists preserve case for Solana and Bitcoin base58 addresses
   );
 });
 
+test('Bitcoin allowlists normalize Bech32 but preserve Base58 case', async () => {
+  guard.writePolicy({
+    version: 1,
+    default: {
+      requireRecipientWhitelist: true,
+      allowedRecipients: [
+        'bc1qexampleaddress',
+        '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'
+      ]
+    }
+  });
+  assert.equal(guard.normalizeRecipient('bitcoin-mainnet', 'BC1QEXAMPLEADDRESS'), 'bc1qexampleaddress');
+  assert.equal(
+    guard.normalizeRecipient('bitcoin-mainnet', '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'),
+    '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'
+  );
+  assert.notEqual(
+    guard.normalizeRecipient('bitcoin-mainnet', '1boatslrhtknngkdxeeobr76b53lettpyt'),
+    '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'
+  );
+});
+
 test('LI.FI recipient allowlist is evaluated against the destination network policy', async () => {
   const recipient = '0x0000000000000000000000000000000000000003';
   guard.writePolicy({
