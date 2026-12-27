@@ -1,89 +1,119 @@
-# Muse.ai cloud installation and workspace setup
+# Muse.ai integration — remote agent signer
 
-This guide installs Agent Wallet System inside the persistent workspace of your Muse cloud computer. **Muse wallet data must live inside the workspace**, not in `$HOME/.agent-wallet-system`.
+This is **not an installation inside the Muse workspace**. Muse is the agent runtime and connector client. The Agent Wallet System signer runs on a separate host controlled by the wallet operator (for example, a dedicated VPS or private cloud runtime). The private key, encrypted wallet store, password provider, policy and audit log stay on that signer host.
 
-Meta describes Muse as running on a dedicated cloud computer and its workspace/filesystem as part of the environment where the agent and its tools operate. Keep project files and the encrypted wallet data in that workspace. See [How We Built Safety Into Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse).
+The model does not receive a private key, recovery phrase, wallet-store password, decrypted wallet object or raw signed transaction. **The Agent Wallet System backend signs and broadcasts transactions itself. The user does not connect MetaMask or sign each transaction with a personal wallet.** Muse Sentinel's per-use Allow once / Deny prompt is the authorization gate for the Sensitive Write operation; it is not a wallet-signature request.
 
-## Workspace locations
-
-The helper script defaults to `$HOME/workspace`. If your Muse workspace uses a different absolute path, set `MUSE_WORKSPACE_DIR` to that actual workspace root for every helper invocation.
-
-The repository must be cloned inside the workspace. The helper stores all persistent wallet data in:
+## Architecture
 
 ```text
-$MUSE_WORKSPACE_DIR/.agent-wallet-system/
-  wallets.enc
-  policy.json
-  audit.log
+Muse agent workspace
+  └─ OpenAPI connector + opaque bearer credential only
+       │ HTTPS
+       ▼
+Agent Wallet System API (separate VPS / private cloud)
+  ├─ transaction-intent validation
+  ├─ wallet policy + daily spend reservation
+  ├─ isolated EVM signer
+  ├─ encrypted wallet store on persistent signer disk
+  └─ audit log + transaction-intent database
+       │
+       ▼
+EVM network (Sepolia for initial testing)
 ```
 
-This is a directory **inside the workspace**. It is deliberately separate from the repository checkout and from `$HOME/.agent-wallet-system`.
+Do not clone this repository into the Muse workspace. Do not generate a wallet there. Do not place wallet files, private keys, seed phrases, master passwords or signer credentials in Muse files or prompts.
 
-## Install in Muse
+## 1. Provision the remote signer host
 
-Run these commands in Muse's cloud terminal/shell:
+Use a separate VPS/private runtime with Node.js 22 or newer. Clone and test the repository on that host—not inside Muse:
 
 ```bash
-cd "$HOME/workspace"
 git clone https://github.com/L13N6/agent-wallet-system.git
-cd "$HOME/workspace/agent-wallet-system"
-npm ci
+cd agent-wallet-system
+npm ci --ignore-scripts
 npm run test:all
 ```
 
-If the workspace path is different, replace `$HOME/workspace` with that path. Do not clone the project into `/tmp`, `/root`, or a transient directory.
-
-## Required first-run test wallet
-
-Run the onboarding command through the Muse helper so the wallet store, policy and audit paths are all redirected into the workspace:
+Create a dedicated service account and persistent, owner-only data directory. Example for a Linux host (adapt the account and paths to the host's administration policy):
 
 ```bash
-bash scripts/muse-cli.sh onboard-test-wallet muse-test-evm ethereum-sepolia
+sudo useradd --system --create-home --home-dir /var/lib/agent-wallet --shell /usr/sbin/nologin agentwallet
+sudo install -d -o agentwallet -g agentwallet -m 0700 /var/lib/agent-wallet/data
 ```
 
-The helper sets:
+The remote signer uses these paths:
+
+```text
+AGENT_WALLET_STORE=/var/lib/agent-wallet/data/wallets.enc
+AGENT_WALLET_POLICY=/var/lib/agent-wallet/data/policy.json
+AGENT_WALLET_AUDIT_LOG=/var/lib/agent-wallet/data/audit.log
+```
+
+These paths belong to the separate signer host. They must not point to the Muse workspace.
+
+## 2. Create the agent's Sepolia wallet on the signer host
+
+Run the onboarding command in an authenticated SSH terminal on the signer host as the dedicated service account. Set the three storage paths in that same process environment:
 
 ```bash
-AGENT_WALLET_STORE="$HOME/workspace/.agent-wallet-system/wallets.enc"
-AGENT_WALLET_POLICY="$HOME/workspace/.agent-wallet-system/policy.json"
-AGENT_WALLET_AUDIT_LOG="$HOME/workspace/.agent-wallet-system/audit.log"
+sudo -u agentwallet env \
+  AGENT_WALLET_STORE=/var/lib/agent-wallet/data/wallets.enc \
+  AGENT_WALLET_POLICY=/var/lib/agent-wallet/data/policy.json \
+  AGENT_WALLET_AUDIT_LOG=/var/lib/agent-wallet/data/audit.log \
+  npm run onboard:test-wallet -- muse-sepolia ethereum-sepolia
 ```
 
-The onboarding command asks for a wallet-store master password in a hidden prompt, confirms it, generates a fresh EVM test wallet, derives and verifies its address, and fetches the Sepolia portfolio for that exact address. It prints the address, chain ID, and portfolio balances but never prints the private key or recovery phrase. Use an interactive shell so the hidden password prompt can be completed securely. Do not put the master password in chat, command arguments, source files, or environment variables.
+Enter the wallet-store master password directly into the hidden terminal prompt. Store the matching runtime password in the signer's protected secret manager (not in Muse). The onboarding script generates an EVM wallet, verifies the derived address, and reads that wallet's Sepolia portfolio. It does not print its private key or recovery phrase.
 
-A fresh wallet will generally show a zero Sepolia ETH balance. That is expected until you fund it with Sepolia test ETH. Never use this onboarding wallet for mainnet funds.
+The resulting wallet is an **Agent Wallet System wallet**. The signer backend uses it to sign transactions after the Muse Sensitive Write gate and backend policy checks have passed. It is not a wallet that the user needs to import into a browser extension or sign from.
 
-## Re-check address and portfolio
+## 3. Restrict the signer to an explicit wallet
 
-Always use the Muse helper for later CLI commands too. This is important because `wallet-store.js`, the policy module and the audit module read their paths from environment variables when the Node.js process starts.
+The remote transaction handler must instantiate `createEvmIntentCallbacks()` with a non-empty `allowedWallets` list. For this dedicated Muse connector, allow only the wallet created above:
 
-```bash
-bash scripts/muse-cli.sh wallets address muse-test-evm
-bash scripts/muse-cli.sh portfolio wallet muse-test-evm ethereum-sepolia
-bash scripts/muse-cli.sh evm balance muse-test-evm ethereum-sepolia
+```javascript
+const evmCallbacks = createEvmIntentCallbacks({
+  allowedWallets: ['muse-sepolia'],
+  getPassword: async ({ walletName, network, purpose }) =>
+    secretProvider.getWalletStorePassword({ walletName, network, purpose })
+});
 ```
 
-Do not run `node wallet-cli.js ...` directly inside Muse unless you have set all three workspace environment variables in that same shell first. Otherwise the CLI will use its local default under `$HOME/.agent-wallet-system`.
+The adapter rejects any other wallet name before reading the signer secret. Do not reuse this signer instance for unrelated agents or wallets. Create a separately configured backend identity and allowlist for each agent/wallet boundary.
 
-## Custom workspace path
+The wallet-store master password must be retrieved by the remote backend from its secret manager. The API bearer token must be a different high-entropy credential. The API must never accept either credential or private-key material from a Muse request.
 
-If Muse exposes the workspace at a different path, set the helper's workspace root explicitly:
+## 4. Deploy the transaction API outside Muse
 
-```bash
-MUSE_WORKSPACE_DIR="/absolute/path/to/your/muse/workspace" bash scripts/muse-cli.sh onboard-test-wallet muse-test-evm ethereum-sepolia
-```
+Host the transaction handler on an HTTPS endpoint under your control. Wire the exported `createTransactionIntentService()`, `createAgentTransactionHandler()`, `createEvmIntentCallbacks()` and durable intent store in the backend runtime. The existing `createDynamoDbIntentStore()` can store intent state; it does not store wallet keys. Keep the encrypted wallet store and policy on persistent signer-host storage, and retrieve the master password from the host's secret manager.
 
-The helper verifies that the repository checkout is inside the selected workspace and refuses a symlinked wallet-data directory. It creates the wallet-data directory with owner-only permissions and forces all three persistence environment variables to remain inside the workspace.
+For the Muse-only service, do not expose the EIP-191 owner-approval routes. The finalizer is authorized through Muse's Sensitive Write invocation, then the remote signer signs and broadcasts the immutable prepared transaction. The service constructor still requires a `verifyApproval` callback; use a verifier that always rejects if you do not expose wallet-signature approval routes.
 
-## Muse Custom Connector
+The repository supplies the application handlers and integration interfaces, but it does **not** include a turnkey VPS installer, AWS SAM/CloudFormation stack, prebuilt hosted API endpoint, secret-manager implementation, or complete deployment automation. Those backend components must be deployed and tested before adding the connector in Muse. A local clone on the signer host does not create a public HTTPS API by itself.
 
-The workspace CLI installation and the hosted OpenAPI connector are two different deployment modes:
+## 5. Connect Muse to the remote signer
 
-- **Workspace CLI mode:** Muse runs the repository's CLI in its own workspace. The helper ensures wallet, policy and audit files stay in that workspace.
-- **Hosted API connector mode:** Muse calls a reachable HTTPS endpoint described by [the focused Muse OpenAPI specification](../openapi/muse-connector.yaml). This requires deploying the API backend separately with persistent storage and a trusted password provider. A local repository checkout in the Muse workspace does not automatically create a public HTTPS API endpoint.
+Submit `openapi/muse-connector.yaml` through Muse's Custom Connector process, replacing the example server URL with the remote backend's HTTPS URL.
 
-For hosted API mode, install the connector using the OpenAPI file, store the API bearer credential in Muse's Secure Credentials Store, and request these tool classifications during review: intent creation as Write, intent status as Read, and execution as Sensitive Write. Verify Muse actually presents a per-use approval prompt for every transaction before enabling any funded wallet. Keep the wallet policy restrictive and test on Sepolia first. The backend's wallet-store path must also be configured inside the persistent workspace if that backend runs in the Muse workspace; if the API backend is deployed elsewhere, its encrypted wallet store must reside in that backend's persistent storage.
+Store the API bearer token only in Muse Secure Credentials Store. Do not paste it into chat, prompts, shell output or the OpenAPI document.
 
-## Persistence and backups
+Request and verify these classifications:
 
-The Muse helper stores application state in the workspace directory `.agent-wallet-system`; it never intentionally writes to `$HOME/.agent-wallet-system`. Back up the encrypted wallet file and the matching policy/audit files as one set. Recovery phrases and master passwords must be backed up separately using a trusted offline process. Do not store plaintext recovery phrases in the workspace or commit wallet data to Git.
+| Operation | Muse classification | Effect |
+|---|---|---|
+| `POST /v1/transaction-intents` | Write | Prepares and reserves; does not sign or broadcast |
+| `GET /v1/transaction-intents/{intentId}` | Read | Returns the exact transaction summary |
+| `POST /v1/transaction-intents/{intentId}/execute` | Sensitive Write | Remote Agent Wallet System signs and broadcasts after Sentinel Allow once |
+
+The finalizer must remain Sensitive Write and must never use Always allow. The user may Allow once or Deny in Muse; that is a Muse action authorization, **not** a request for the user to sign an EVM transaction. On Allow once, the signer backend signs using its own agent wallet and returns a transaction hash. On Deny, the backend must not be invoked and nothing is broadcast.
+
+Muse's connector classification is controlled by the platform review. An OpenAPI description requesting Sensitive Write does not prove that Muse has approved that classification. Test that the tool actually presents the per-use Sentinel choice before using any funded wallet.
+
+## 6. Security boundary and limitations
+
+The backend trusts that Muse invokes the finalizer only after its Sentinel gate. The current public connector contract does not provide a cryptographic Sentinel receipt for the backend to verify. Therefore the backend also relies on the connector bearer credential remaining secret. Keep it narrowly scoped to this agent, protect and rotate it, rate-limit the HTTPS API, and keep wallet policy limits low. A stolen bearer credential could call the backend outside the Muse UI; do not treat Sentinel as a replacement for backend authentication or wallet policy.
+
+Start on Ethereum Sepolia with a restrictive wallet policy, a recipient allowlist and low per-transaction/daily limits. The cloud transaction path currently supports EVM native-asset and ERC-20 transfers only. It does not enable cloud swaps, bridges, arbitrary contract execution, Solana, Sui or Bitcoin signing.
+
+**Expected result:** Muse plans and requests wallet actions; the isolated Agent Wallet System signer owns the signing capability and submits approved transactions. Muse never stores or sees the wallet's private key, and the user does not manually sign each transaction.
