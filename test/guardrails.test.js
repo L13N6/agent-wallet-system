@@ -62,6 +62,31 @@ test('LI.FI recipient allowlist is evaluated against the destination network pol
   );
 });
 
+test('daily spending reservations are atomic under parallel requests', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({
+    version: 1,
+    default: { dailySpendLimits: { ETH: '1' } }
+  });
+  const requests = Array.from({ length: 10 }, () => guard.assertTransferAllowed({
+    walletName: 'parallel-wallet', network: 'base', asset: 'ETH', amount: '0.2',
+    to: '0x0000000000000000000000000000000000000005'
+  }));
+  const results = await Promise.allSettled(requests);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 5);
+  assert.equal(results.filter((result) => result.status === 'rejected').length, 5);
+
+  const broadcast = guard.recordAudit({
+    type: 'transfer.broadcast', walletName: 'parallel-wallet', network: 'base',
+    asset: 'ETH', amount: '0.2', status: 'success', txHash: '0xparallel'
+  });
+  assert.ok(broadcast.reservationId, 'broadcast should consume one matching reservation');
+  await assert.rejects(() => guard.assertTransferAllowed({
+    walletName: 'parallel-wallet', network: 'base', asset: 'ETH', amount: '0.01',
+    to: '0x0000000000000000000000000000000000000005'
+  }), /daily spend limit/);
+});
+
 test('audit log reader does not silently truncate history at 5000 records', () => {
   const lines = Array.from({ length: 5005 }, (_, index) => JSON.stringify({ at: new Date().toISOString(), index }));
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, lines.join('\n') + '\n', { mode: 0o600 });
