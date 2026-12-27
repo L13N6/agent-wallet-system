@@ -59,7 +59,7 @@ async function importSuiSecretKey(walletName, secretInput, password, network = '
 async function importBitcoinMnemonic(walletName, mnemonicInput, password, network = 'mainnet') {
   const bitcoin = require('./bitcoin');
   const config = bitcoin.getNetworkConfig(network);
-  const mnemonic = String(mnemonicInput || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+  const mnemonic = String(mnemonicInput || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!mnemonic) throw new Error('A Bitcoin BIP39 mnemonic is required');
   const [{ HDKey }, bip39Module, englishModule, btcModule] = await Promise.all([
     import('@scure/bip32'), import('@scure/bip39'), import('@scure/bip39/wordlists/english'), import('@scure/btc-signer')

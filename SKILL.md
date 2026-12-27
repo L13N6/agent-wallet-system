@@ -55,6 +55,10 @@ node wallet-cli.js wallets create <evm|solana|sui|bitcoin> <wallet> [network]
 node wallet-cli.js wallets list
 node wallet-cli.js wallets address <wallet> [network]
 node wallet-cli.js wallets remove <wallet>
+node wallet-cli.js wallets import-evm <wallet>
+node wallet-cli.js wallets import-solana <wallet>
+node wallet-cli.js wallets import-sui <wallet> [network]
+node wallet-cli.js wallets import-bitcoin <wallet> [network]
 
 node wallet-cli.js sui balance <wallet> [mainnet|testnet]
 node wallet-cli.js sui objects <wallet> [mainnet|testnet]
@@ -84,15 +88,16 @@ const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
-  confirm: async ({ phrase, prompt }) => userApproval.request({ phrase, prompt })
+  getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
+  confirm: async ({ phrase, prompt, details }) => userApproval.request({ phrase, prompt, details })
 });
 ~~~
 
-The password provider must use a secure local credential mechanism. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
+The password provider must use a secure local credential mechanism. The optional import-secret provider must retrieve private keys, seed phrases or mnemonics out-of-band, not from LLM-generated arguments or conversation messages. The confirmation provider must show the transaction details and require explicit user approval. Do not forward passwords, keys, mnemonics or decrypted wallet objects to the LLM.
 
 ## Wallet, Portfolio, Routing and Security APIs
 
-`createAgentAdapter()` exposes `wallets`, `sui`, `bitcoin`, `lifi`, `portfolio`, `security`, `policy` and `audit` namespaces in addition to `evm` and `solana`. The host's `getPassword({ walletName, network, purpose })` callback supplies the encrypted-store password; wallet listing uses the reserved wallet name `__wallet_store__`. Every signing method uses the host `confirm` callback. It must display the full supplied `details` object and return true only after explicit user approval.
+`createAgentAdapter()` exposes `wallets`, `sui`, `bitcoin`, `lifi`, `portfolio`, `security`, `policy` and `audit` namespaces in addition to `evm` and `solana`. The wallet namespace supports creation, secure host-mediated import, list, address lookup and confirmed deletion. The host's `getPassword({ walletName, network, purpose })` callback supplies the encrypted-store password; wallet listing uses the reserved wallet name `__wallet_store__`. Every signing method uses the host `confirm` callback. It must display the full supplied `details` object and return true only after explicit user approval.
 
 - Sui: create wallet, check SUI balance, list owned objects and transfer native SUI.
 - Bitcoin: create BIP84 P2WPKH wallet, inspect balance/UTXOs/history and transfer BTC through Esplora-compatible API.

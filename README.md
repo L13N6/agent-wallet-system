@@ -10,7 +10,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Multi-Chain EVM Support**: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Avalanche/Fuji, X Layer/X Layer Testnet, Robinhood Chain, and Ink, including supported testnets.
 - **Additional Wallet Families**: Native SUI wallets and Bitcoin native-SegWit (BIP84 P2WPKH) wallets for mainnet and testnet.
 - **Swap and Bridge Routing**: LI.FI quote, execution, and status integration for executable single-step EVM routes, plus the existing Uniswap V2-compatible swap module.
-- **Wallet Controls**: Local spending policy with recipient allowlists, per-transaction caps, daily limits, and a JSONL audit trail that excludes keys and passwords.
+- **Wallet Controls**: Create, list, import, address lookup, delete, local spending policy with recipient allowlists, per-transaction caps, daily limits, and a JSONL audit trail that excludes keys and passwords.
 - **Portfolio and Inspection**: Native-asset and user-specified ERC-20 balances, token metadata checks, transaction simulation, approval inspection/revocation, and DApp reputation-provider hooks.
 - **Solana Support**: Native SOL transfers and classic SPL Token transfers using Solana's current web3.js v3-compatible token client.
 - **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and explicit approval.
@@ -153,6 +153,7 @@ node wallet-cli.js sui balance treasury-sui mainnet
 node wallet-cli.js sui send treasury-sui mainnet 0xRecipient... 0.1
 
 node wallet-cli.js wallets create bitcoin treasury-btc mainnet
+node wallet-cli.js wallets import-bitcoin imported-btc mainnet
 node wallet-cli.js bitcoin balance treasury-btc mainnet
 node wallet-cli.js bitcoin send treasury-btc mainnet bc1Recipient... 0.001
 ~~~
@@ -189,6 +190,10 @@ The package exposes a plain JavaScript API and does not depend on an agent SDK. 
 const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
+  // Optional: retrieve import material directly from a host-controlled secret UI/store.
+  // Do not collect private keys, seeds or mnemonics in the LLM conversation.
+  getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
+
   // Implement this with the agent host's secure local secret manager.
   // Never return the password to the language model or conversation history.
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
@@ -201,7 +206,7 @@ const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
 // await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
 ~~~
 
-The adapter is framework-neutral. Connect the callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
 
 ## LI.FI Swap and Bridge Routing
 
