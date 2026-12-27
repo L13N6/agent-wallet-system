@@ -39,6 +39,16 @@ test('Uniswap router must be explicitly trusted', () => {
   else process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = original;
 });
 
+test('LI.FI network context resolves source and destination network keys', () => {
+  const lifi = require('../lifi');
+  const context = lifi.getLifiNetworkContext('ethereum-sepolia', 'base');
+  assert.equal(context.sourceNetwork, 'ethereum-sepolia');
+  assert.equal(context.destinationNetwork, 'base');
+  assert.equal(context.fromConfig.chainId, 11155111n);
+  assert.equal(context.toConfig.chainId, 8453n);
+  assert.throws(() => lifi.getLifiNetworkContext('not-a-network', 'base'), /Unsupported EVM network/);
+});
+
 test('LI.FI transaction target must match the published per-chain Diamond', () => {
   const lifi = require('../lifi');
   assert.equal(
