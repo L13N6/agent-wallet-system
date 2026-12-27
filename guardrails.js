@@ -138,12 +138,19 @@ function sumDailySpend(history, details, startMs, now) {
     SPEND_EVENT_TYPES.has(event.type) && event.status !== 'failed' &&
     sameSpendKey(event, details) && event.reservationId
   ).map((event) => event.reservationId));
+  const claimed = history.filter((event) =>
+    event.type === 'spend.broadcast-claimed' && sameSpendKey(event, details) &&
+    Date.parse(event.at) >= startMs && Date.parse(event.at) <= now &&
+    event.reservationId && !committed.has(event.reservationId)
+  );
+  const claimedIds = new Set(claimed.map((event) => event.reservationId));
   const pending = history.filter((event) =>
     event.type === 'spend.reserved' && sameSpendKey(event, details) &&
     Date.parse(event.at) <= now && Number(event.expiresAt) > now &&
-    event.reservationId && !committed.has(event.reservationId)
+    event.reservationId && !committed.has(event.reservationId) && !claimedIds.has(event.reservationId)
   );
-  return pending.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), used);
+  const claimedSpend = claimed.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);
+  return pending.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), used + claimedSpend);
 }
 
 function findReservation(history, event, now) {
