@@ -57,6 +57,16 @@ test('legacy wallet-store format remains readable and migrates on next save', ()
   assert.equal(store.loadWallet('old', 'legacy-password').chain, 'evm');
 });
 
+test('wallet metadata is persisted and wallet deletion is explicit', () => {
+  const password = 'legacy-password';
+  store.saveWallet('meta-wallet', 'bitcoin', 'f'.repeat(64), null, password, { network: 'testnet', derivationPath: 'bip84-test' });
+  const item = store.listWallets(password).find((wallet) => wallet.name === 'meta-wallet');
+  assert.equal(item.network, 'testnet');
+  assert.equal(item.derivationPath, 'bip84-test');
+  assert.equal(store.deleteWallet('meta-wallet', password), true);
+  assert.throws(() => store.loadWallet('meta-wallet', password), /not found/);
+});
+
 test('store file is private on POSIX', () => {
   if (process.platform !== 'win32') {
     const mode = fs.statSync(store.STORE_PATH).mode & 0o777;

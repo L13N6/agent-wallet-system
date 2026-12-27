@@ -3,10 +3,15 @@
 const { ethers } = require('ethers');
 const { loadWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
+const { assertTransferAllowed, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com', explorer: 'https://etherscan.io' },
   'ethereum-sepolia': { chainId: 11155111n, symbol: 'ETH', rpcEnv: 'ETHEREUM_SEPOLIA_RPC_URL', rpc: 'https://ethereum-sepolia-rpc.publicnode.com', explorer: 'https://sepolia.etherscan.io' },
+  avalanche: { chainId: 43114n, symbol: 'AVAX', rpcEnv: 'AVALANCHE_RPC_URL', rpc: 'https://api.avax.network/ext/bc/C/rpc', explorer: 'https://explorer.avax.network/c-chain' },
+  'avalanche-fuji': { chainId: 43113n, symbol: 'AVAX', rpcEnv: 'AVALANCHE_FUJI_RPC_URL', rpc: 'https://api.avax-test.network/ext/bc/C/rpc', explorer: 'https://explorer-test.avax.network/c-chain' },
+  xlayer: { chainId: 196n, symbol: 'OKB', rpcEnv: 'XLAYER_RPC_URL', rpc: 'https://rpc.xlayer.tech', explorer: 'https://www.okx.com/web3/explorer/xlayer' },
+  'xlayer-testnet': { chainId: 1952n, symbol: 'OKB', rpcEnv: 'XLAYER_TESTNET_RPC_URL', rpc: 'https://testrpc.xlayer.tech/terigon', explorer: 'https://www.okx.com/web3/explorer/xlayer-test' },
   bsc: { chainId: 56n, symbol: 'BNB', rpcEnv: 'BSC_RPC_URL', rpc: 'https://bsc-dataseed.binance.org', explorer: 'https://bscscan.com' },
   polygon: { chainId: 137n, symbol: 'POL', rpcEnv: 'POLYGON_RPC_URL', rpc: 'https://polygon-rpc.com', explorer: 'https://polygonscan.com' },
   base: { chainId: 8453n, symbol: 'ETH', rpcEnv: 'BASE_RPC_URL', rpc: 'https://mainnet.base.org', explorer: 'https://basescan.org' },
@@ -115,6 +120,7 @@ async function transferNative(walletName, password, toAddress, amount, network =
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
+  await assertTransferAllowed({ walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' });
   console.log('To: ' + request.to);
   console.log('Amount: ' + amount + ' ' + config.symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
@@ -125,6 +131,7 @@ async function transferNative(walletName, password, toAddress, amount, network =
   const tx = await wallet.sendTransaction({ ...request, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Native transfer failed on-chain');
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: config.symbol, amount: String(amount), to: request.to, txHash: tx.hash, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 
@@ -159,6 +166,7 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
+  await assertTransferAllowed({ walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' });
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
   console.log('To: ' + recipient);
   console.log('Amount: ' + amount + ' ' + symbol);
@@ -170,6 +178,7 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
   const tx = await token.transfer(recipient, value, { gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token transfer failed on-chain');
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: symbol, amount: String(amount), to: recipient, txHash: tx.hash, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 

@@ -1,13 +1,17 @@
 # Agent Wallet System (EVM + Solana)
 
-A high-security, automated wallet management and decentralized finance (DeFi) integration framework for AI agents. It provides encrypted wallet storage, multi-chain EVM operations, Solana support, contract interaction, and a Uniswap V2-compatible swap engine through a framework-neutral JavaScript API and CLI.
+A high-security, agent-agnostic wallet engine for EVM, Solana, Sui, and Bitcoin. It provides encrypted key storage, native/token transfers, contract interaction, quote-first swaps, bridge routing, wallet policies, audit logs, portfolio reads, and security inspection through a framework-neutral JavaScript API and CLI.
 
 The project is not tied to OpenClaw or any single agent runtime. Any agent that can execute local Node.js commands or import JavaScript modules can integrate with it. A host can use the generic agent adapter to connect its own secure secret provider and user-approval interface.
 
 ## Key Features
 
 - **Encrypted Wallet Storage**: AES-256-GCM encrypted wallet store with versioned format, legacy-store reading, atomic writes, process locking, symlink checks, and restricted local permissions.
-- **Multi-Chain EVM Support**: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, and Ink, including supported testnets.
+- **Multi-Chain EVM Support**: Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Avalanche/Fuji, X Layer/X Layer Testnet, Robinhood Chain, and Ink, including supported testnets.
+- **Additional Wallet Families**: Native SUI wallets and Bitcoin native-SegWit (BIP84 P2WPKH) wallets for mainnet and testnet.
+- **Swap and Bridge Routing**: LI.FI quote, execution, and status integration for executable single-step EVM routes, plus the existing Uniswap V2-compatible swap module.
+- **Wallet Controls**: Create, list, import, address lookup, delete, local spending policy with recipient allowlists, per-transaction caps, daily limits, and a JSONL audit trail that excludes keys and passwords.
+- **Portfolio and Inspection**: Native-asset and user-specified ERC-20 balances, token metadata checks, transaction simulation, approval inspection/revocation, and DApp reputation-provider hooks.
 - **Solana Support**: Native SOL transfers and classic SPL Token transfers using Solana's current web3.js v3-compatible token client.
 - **Native and Token Transfers**: EVM native-asset and ERC-20 transfers with exact decimal parsing, gas estimation, balance checks, and explicit approval.
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
@@ -32,8 +36,30 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 | Robinhood Chain Testnet | 46630 | ETH | https://rpc.testnet.chain.robinhood.com |
 | Ink | 57073 | ETH | https://rpc-gel.inkonchain.com |
 | Ink Sepolia | 763373 | ETH | https://rpc-gel-sepolia.inkonchain.com |
+| Avalanche C-Chain | 43114 | AVAX | https://api.avax.network/ext/bc/C/rpc |
+| Avalanche Fuji | 43113 | AVAX | https://api.avax-test.network/ext/bc/C/rpc |
+| X Layer | 196 | OKB | https://rpc.xlayer.tech |
+| X Layer Testnet | 1952 | OKB | https://testrpc.xlayer.tech/terigon |
 
 Ethereum Sepolia is an Ethereum testnet; Sepolia ETH has no mainnet value and should be used for development and test deployments. Its public RPC may be rate-limited, so use a dedicated provider for sustained testing. Robinhood Chain's public RPC endpoints are rate-limited; use a dedicated provider endpoint for sustained or production workloads. Ink lists primary and secondary public RPC providers in its official network documentation.
+
+### Sui Networks
+
+| Network | Native Asset | Default RPC |
+|---|---|---|
+| Sui Mainnet | SUI | https://fullnode.mainnet.sui.io:443 |
+| Sui Testnet | SUI | https://fullnode.testnet.sui.io:443 |
+
+The Sui module validates the network identifier before reading balances or submitting a transaction. Current support includes native SUI balance, owned-object listing, and native SUI transfer. Custom Move calls and arbitrary Sui token transfers are not included.
+
+### Bitcoin Networks
+
+| Network | Address Type | Explorer API |
+|---|---|---|
+| Bitcoin Mainnet | BIP84 native SegWit P2WPKH (`bc1`) | https://mempool.space/api |
+| Bitcoin Testnet | BIP84 native SegWit P2WPKH (`tb1`) | https://mempool.space/testnet/api |
+
+Bitcoin support includes encrypted wallet creation, address derivation, balance, UTXO listing, address transaction history, and BTC transfer. Transfers select UTXOs, estimate fees, enforce a configurable fee cap, require confirmation, and broadcast through Esplora-compatible APIs.
 
 ### Solana Networks
 
@@ -121,9 +147,18 @@ node wallet-cli.js evm balance treasury-evm ethereum-sepolia
 node wallet-cli.js evm balance treasury-evm base
 node wallet-cli.js evm send-native treasury-evm robinhood 0xRecipient... 0.01
 node wallet-cli.js evm send-token treasury-evm ink 0xToken... 0xRecipient... 25.5
+
+node wallet-cli.js wallets create sui treasury-sui mainnet
+node wallet-cli.js sui balance treasury-sui mainnet
+node wallet-cli.js sui send treasury-sui mainnet 0xRecipient... 0.1
+
+node wallet-cli.js wallets create bitcoin treasury-btc mainnet
+node wallet-cli.js wallets import-bitcoin imported-btc mainnet
+node wallet-cli.js bitcoin balance treasury-btc mainnet
+node wallet-cli.js bitcoin send treasury-btc mainnet bc1Recipient... 0.001
 ~~~
 
-The same EVM operations are available on Ethereum, Ethereum Sepolia, BNB Smart Chain, Polygon, Base, Arbitrum, Optimism, Robinhood Chain, Ink, and the configured testnets. The provider verifies the network's chain ID before signing. RPC overrides are available through ETHEREUM_RPC_URL, ETHEREUM_SEPOLIA_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, OPTIMISM_RPC_URL, ROBINHOOD_RPC_URL, ROBINHOOD_TESTNET_RPC_URL, INK_RPC_URL and INK_SEPOLIA_RPC_URL.
+The same EVM operations are available on all EVM networks listed above. The provider verifies the network's chain ID before signing. RPC overrides are available through ETHEREUM_RPC_URL, ETHEREUM_SEPOLIA_RPC_URL, BSC_RPC_URL, POLYGON_RPC_URL, BASE_RPC_URL, ARBITRUM_RPC_URL, OPTIMISM_RPC_URL, AVALANCHE_RPC_URL, AVALANCHE_FUJI_RPC_URL, XLAYER_RPC_URL, XLAYER_TESTNET_RPC_URL, ROBINHOOD_RPC_URL, ROBINHOOD_TESTNET_RPC_URL, INK_RPC_URL and INK_SEPOLIA_RPC_URL.
 
 ### Uniswap V2-compatible token swap
 
@@ -155,8 +190,11 @@ The package exposes a plain JavaScript API and does not depend on an agent SDK. 
 const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
+  // Optional: obtain import material out-of-band from a host-controlled vault or secret UI.
+  // Never collect private keys, seed phrases or mnemonics in the LLM conversation.
+  getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
+
   // Implement this with the agent host's secure local secret manager.
-  // Never return the password to the language model or conversation history.
   getPassword: async ({ walletName, purpose }) => secureSecretStore.get(walletName, purpose),
 
   // Display the exact action prompt to the user and return true only on approval.
@@ -167,7 +205,31 @@ const balance = await wallet.evm.getBalance('treasury-evm', 'robinhood');
 // await wallet.evm.transferNative('treasury-evm', '0xRecipient...', '0.01', 'ink');
 ~~~
 
-The adapter is framework-neutral. Connect the callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+The adapter is framework-neutral. `getImportSecret` is optional and should retrieve import material out-of-band from a secure host vault or local secret prompt. Connect all callbacks to the host's trusted secret-entry and approval mechanisms. If a host cannot securely provide those callbacks, use the interactive CLI directly. This repository does not currently ship a standalone MCP server or a vendor-specific plugin.
+
+## LI.FI Swap and Bridge Routing
+
+The `lifi` module exposes `getQuote`, `executeQuote`, and `getStatus`. It uses LI.FI's REST API and can work without an API key at the provider's public rate limits; set `LIFI_API_KEY` to use a provisioned key. The executor refreshes quotes before signing, checks sender/network fields, simulates the source-chain transaction, uses exact token allowances, and asks for explicit approval. The current executor accepts the `/quote` single-step transaction response only. Complex `/advanced/routes` flows requiring multiple transactions are not implemented. A successful source-chain receipt does not mean the destination leg has completed; poll `getStatus` until settlement is reported.
+
+## Portfolio, Security, Policy, and Audit
+
+The portfolio module reads native balances for EVM, Solana, Sui, and Bitcoin wallets. EVM ERC-20 balances require the caller to supply token contract addresses; automatic token discovery and fiat valuation are not included. The security module provides basic ERC-20 metadata/ownership/paused checks, EVM transaction simulation, explicit token/spender allowance inspection, approval revocation, and an optional DApp/token risk-provider callback. Without a risk provider, URL/token reputation remains unverified; these checks are not a security audit or proof that a contract is safe.
+
+Spending policy is optional and stored at `~/.agent-wallet-system/policy.json` (override with `AGENT_WALLET_POLICY`). Example:
+
+~~~json
+{
+  "version": 1,
+  "default": {
+    "requireRecipientWhitelist": false,
+    "maxPerTransaction": { "ETH": "0.5", "BTC": "0.01", "SUI": "10" },
+    "dailySpendLimits": { "ETH": "1", "BTC": "0.05", "SUI": "20" }
+  },
+  "wallets": {}
+}
+~~~
+
+Policy amounts use human-readable decimal units. A recipient allowlist is enforced when `requireRecipientWhitelist` is true. Wallet-specific settings can be placed under `wallets.<walletName>`; network-specific overrides can be placed under `wallets.<walletName>.networks.<networkKey>`. Audit events are appended to `~/.agent-wallet-system/audit.log` (override with `AGENT_WALLET_AUDIT_LOG`) and omit private keys, mnemonics, and passwords.
 
 ## Security Protocol
 
@@ -185,7 +247,12 @@ The adapter is framework-neutral. Connect the callbacks to the host's trusted se
 
 - This project has not undergone an independent security audit. Use isolated wallets with limited balances.
 - Hardware-wallet signing, MPC, multisig, smart-account abstraction, automated spending policies, and Token-2022 SPL transfer support are not included.
-- Swap support is limited to the V2-compatible swapExactTokensForETH route with wrapped-native output.
+- The built-in Uniswap helper is limited to V2-compatible `swapExactTokensForETH` with wrapped-native output. LI.FI supports only single-step quotes in this release; multi-step routes and limit orders are not implemented.
+- Bitcoin support is native BTC P2WPKH only; Taproot, BRC-20, Ordinals, UTXO locking/reclaim, hardware signing, and multisig are not included.
+- Sui support currently covers native SUI transfers and owned-object reads; arbitrary Move calls and Sui token transfers are not included.
+- Portfolio reads do not discover every token automatically and do not provide fiat prices.
+- DApp/token threat-intelligence scans require a caller-supplied risk provider. The built-in checks are limited on-chain heuristics and transaction simulation.
+- Gas sponsorship, MEV/private-relay protection, social wallet login, Solana gas station, and automated limit-order execution are not included.
 
 ## License
 
