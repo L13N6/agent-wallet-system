@@ -170,7 +170,7 @@ The swap helper implements swapExactTokensForETH and requires the output token t
 
 The expected quote and minimum output are displayed before approval. Only the built-in Base router or routers explicitly configured in AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS are accepted; custom routers are rejected by default. The environment variable must contain a JSON object keyed by network, for example {"ethereum":["0xYourReviewedRouterAddress"]}. If an existing allowance needs resetting, the reset requires a separate confirmation. New approvals are limited to the exact input amount. Swap execution requires another explicit confirmation. If execution is cancelled or fails before the swap broadcast attempt, the helper attempts to revoke the newly created allowance; the error reports a safety warning if revocation cannot be completed.
 
-Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). The helper does not provide MEV or sandwich-attack protection and does not validate whether an arbitrary router or token contract is economically safe.
+Default slippage is 100 bps (1%). The accepted range is 1-1000 bps (0.01%-10%). The helper does not provide MEV or sandwich-attack protection and does not independently audit the code or economic safety of allowlisted routers or token contracts.
 
 ### Solana transfers
 
@@ -209,7 +209,7 @@ The adapter is framework-neutral. `getImportSecret` is optional and should retri
 
 ## LI.FI Swap and Bridge Routing
 
-The `lifi` module exposes `getQuote`, `executeQuote`, and `getStatus`. It uses LI.FI's REST API and can work without an API key at the provider's public rate limits; set `LIFI_API_KEY` to use a provisioned key. The executor refreshes quotes before signing, checks sender/network fields, applies recipient allowlists to the final LI.FI beneficiary (not the source router), simulates the source-chain transaction, uses exact token allowances, displays the native transaction value separately from gas, and asks for explicit approval. The current executor accepts the `/quote` single-step transaction response only. Complex `/advanced/routes` flows requiring multiple transactions are not implemented. A successful source-chain receipt does not mean the destination leg has completed; poll `getStatus` until settlement is reported.
+The `lifi` module exposes `getQuote`, `executeQuote`, and `getStatus`. It uses LI.FI's REST API and can work without an API key at the provider's public rate limits; set `LIFI_API_KEY` to use a provisioned key. The executor refreshes quotes before signing, checks sender/network fields, applies recipient allowlists to the final LI.FI beneficiary using destination-network policy (not the source router), simulates the source-chain transaction, uses exact token allowances, displays the native transaction value separately from gas, and asks for explicit approval. The current executor accepts the `/quote` single-step transaction response only. Complex `/advanced/routes` flows requiring multiple transactions are not implemented. A successful source-chain receipt does not mean the destination leg has completed; poll `getStatus` until settlement is reported.
 
 ## Portfolio, Security, Policy, and Audit
 
