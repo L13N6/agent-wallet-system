@@ -55,6 +55,10 @@ node wallet-cli.js wallets create <evm|solana|sui|bitcoin> <wallet> [network]
 node wallet-cli.js wallets list
 node wallet-cli.js wallets address <wallet> [network]
 node wallet-cli.js wallets remove <wallet>
+node wallet-cli.js wallets import-evm <wallet>
+node wallet-cli.js wallets import-solana <wallet>
+node wallet-cli.js wallets import-sui <wallet> [network]
+node wallet-cli.js wallets import-bitcoin <wallet> [network]
 
 node wallet-cli.js sui balance <wallet> [mainnet|testnet]
 node wallet-cli.js sui objects <wallet> [mainnet|testnet]

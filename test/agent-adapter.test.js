@@ -28,6 +28,7 @@ test('agent adapter exposes framework-neutral EVM and Solana operations', () => 
   assert.equal(typeof adapter.portfolio.getPublic, 'function');
   assert.equal(typeof adapter.security.scanToken, 'function');
   assert.equal(typeof adapter.wallets.create, 'function');
+  assert.equal(typeof adapter.wallets.import, 'function');
   assert.equal(typeof adapter.wallets.list, 'function');
   assert.equal(typeof adapter.policy.set, 'function');
   assert.equal(typeof adapter.audit.list, 'function');
