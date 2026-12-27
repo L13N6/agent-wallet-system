@@ -6,6 +6,7 @@ module.exports = Object.freeze({
   solana: require('./solana'),
   swap: require('./uniswap-swap'),
   createAgentAdapter: require('./agent-adapter').createAgentAdapter,
+  createEvmIntentCallbacks: require('./agent-adapter').createEvmIntentCallbacks,
   createAgentApiHandler: require('./agent-api').createAgentApiHandler,
   transactionIntents: require('./transaction-intents'),
   createAgentTransactionHandler: require('./transaction-api').createAgentTransactionHandler,

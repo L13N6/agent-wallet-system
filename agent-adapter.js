@@ -11,6 +11,7 @@ const security = require('./security');
 const walletManager = require('./wallet-manager');
 const walletPolicy = require('./wallet-policy');
 const auditLog = require('./audit-log');
+const guardrails = require('./guardrails');
 
 /**
  * Framework-neutral API for agent runtimes.
@@ -18,6 +19,34 @@ const auditLog = require('./audit-log');
  * confirm must display the prompt to the user and resolve true only after approval.
  * Passwords, keys and decrypted wallet objects must never be sent to the LLM.
  */
+function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
+  if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
+  if (!evmModule || !['prepareTransferIntent', 'executePreparedTransfer', 'revalidatePreparedTransfer', 'releasePreparedTransfer'].every((key) => typeof evmModule[key] === 'function')) {
+    throw new TypeError('An EVM intent module is required');
+  }
+  async function securePassword(walletName, network, purpose) {
+    const password = await getPassword({ walletName, network, purpose });
+    if (typeof password !== 'string' || password.length === 0) throw new Error('Secure password provider returned no password');
+    return password;
+  }
+  return Object.freeze({
+    async prepare({ request }) {
+      const password = await securePassword(request?.walletName, request?.network, 'prepare-cloud-transaction');
+      return evmModule.prepareTransferIntent(request, password);
+    },
+    async execute({ executionPayload, payloadHash }) {
+      const password = await securePassword(executionPayload.walletName, executionPayload.network, 'execute-approved-transaction');
+      return evmModule.executePreparedTransfer(executionPayload, password, payloadHash);
+    },
+    async revalidatePolicy({ executionPayload, policyHash }) {
+      return evmModule.revalidatePreparedTransfer(executionPayload, policyHash);
+    },
+    async releaseReservations({ executionPayload }) {
+      return evmModule.releasePreparedTransfer(executionPayload);
+    }
+  });
+}
+
 function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
   if (typeof confirm !== 'function') throw new TypeError('confirm callback is required');
@@ -181,4 +210,4 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
   });
 }
 
-module.exports = { createAgentAdapter };
+module.exports = { createAgentAdapter, createEvmIntentCallbacks };

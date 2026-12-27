@@ -11,6 +11,48 @@ process.env.AGENT_WALLET_POLICY = path.join(temp, 'policy.json');
 process.env.AGENT_WALLET_AUDIT_LOG = path.join(temp, 'audit.log');
 const guard = require('../guardrails');
 
+test('cloud policy fails closed when no policy file exists', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_POLICY); } catch {}
+  await assert.rejects(() => guard.assertTransferAllowed({
+    walletName: 'cloud-wallet', network: 'ethereum-sepolia', asset: 'ETH',
+    amount: '0.1', to: '0x0000000000000000000000000000000000000001'
+  }, { requirePolicy: true }), /policy is missing/);
+});
+
+test('cloud policy returns a stable hash and revalidates before execution', async () => {
+  guard.writePolicy({ version: 1, default: { maxPerTransaction: { ETH: '1' }, dailySpendLimits: { ETH: '2' } } });
+  const details = { walletName: 'cloud-wallet', network: 'ethereum-sepolia', asset: 'ETH', amount: '0.25', to: '0x0000000000000000000000000000000000000001' };
+  const result = await guard.assertTransferAllowed(details, { requirePolicy: true });
+  assert.equal(result.enforced, true);
+  assert.match(result.policyHash, /^[a-f0-9]{64}$/);
+  assert.equal(guard.revalidateTransferPolicy({ reservationId: result.reservationId, details, policyHash: result.policyHash }), true);
+  guard.writePolicy({ version: 1, default: { maxPerTransaction: { ETH: '0.2' }, dailySpendLimits: { ETH: '2' } } });
+  assert.throws(() => guard.revalidateTransferPolicy({ reservationId: result.reservationId, details, policyHash: result.policyHash }), /policy changed/);
+  guard.releaseSpendReservation(result.reservationId, details);
+});
+
+test('released reservations no longer count and cannot be claimed', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const details = { walletName: 'release-wallet', network: 'base', asset: 'ETH', amount: '0.75', to: '0x0000000000000000000000000000000000000010' };
+  const first = await guard.assertTransferAllowed(details);
+  assert.equal(guard.releaseSpendReservation(first.reservationId, details).released, true);
+  assert.equal(guard.releaseSpendReservation(first.reservationId, details).reason, 'already-released');
+  const second = await guard.assertTransferAllowed(details);
+  assert.ok(second.reservationId);
+  assert.throws(() => guard.claimSpendReservationForBroadcast(first.reservationId, details), /released/);
+});
+
+test('reservation claim binds amount and recipient exactly', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const details = { walletName: 'exact-wallet', network: 'base', asset: 'ETH', amount: '0.2', to: '0x0000000000000000000000000000000000000011' };
+  const result = await guard.assertTransferAllowed(details);
+  assert.throws(() => guard.claimSpendReservationForBroadcast(result.reservationId, { ...details, amount: '0.1' }), /amount mismatch/);
+  assert.throws(() => guard.claimSpendReservationForBroadcast(result.reservationId, { ...details, to: '0x0000000000000000000000000000000000000012' }), /recipient mismatch/);
+  assert.equal(guard.claimSpendReservationForBroadcast(result.reservationId, details).claimed, true);
+});
+
 test('policy enforces per-transaction and daily spend limits', async () => {
   guard.writePolicy({ version: 1, default: { maxPerTransaction: { ETH: '1' }, dailySpendLimits: { ETH: '2' } } });
   await guard.assertTransferAllowed({ walletName: 'w1', network: 'base', asset: 'ETH', amount: '0.5', to: '0x0000000000000000000000000000000000000001' });

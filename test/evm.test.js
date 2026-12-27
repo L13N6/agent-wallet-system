@@ -34,3 +34,33 @@ test('each network has a default RPC, environment override and explorer', () => 
 test('unsupported EVM network is rejected before use', () => {
   assert.throws(() => getNetworkConfig('unknown'));
 });
+
+
+test('EVM cloud intent parser rejects unknown request fields before contacting an RPC', async () => {
+  const evm = require('../evm');
+  await assert.rejects(() => evm.prepareTransferIntent({
+    operation: 'evm.transferNative', walletName: 'main', network: 'ethereum-sepolia',
+    to: '0x0000000000000000000000000000000000000001', amount: '0.1',
+    rpcUrl: 'https://untrusted.invalid'
+  }, 'unused-test-password'), /Unsupported transaction request field/);
+});
+
+test('EVM intent callbacks fetch credentials separately for prepare and approved execution', async () => {
+  const { createEvmIntentCallbacks } = require('../agent-adapter');
+  const calls = [];
+  const fakeEvm = {
+    prepareTransferIntent: async (request, password) => { calls.push(['prepare', request.walletName, password]); return { policyEnforced: true }; },
+    executePreparedTransfer: async (payload, password, hash) => { calls.push(['execute', payload.walletName, password, hash]); return { status: 'submitted', txHash: '0x12345678' }; },
+    revalidatePreparedTransfer: async () => true,
+    releasePreparedTransfer: async () => ({ released: true })
+  };
+  const callbacks = createEvmIntentCallbacks({
+    getPassword: async ({ walletName, purpose }) => { calls.push(['credential', walletName, purpose]); return 'host-secure-password'; },
+    evmModule: fakeEvm
+  });
+  await callbacks.prepare({ request: { walletName: 'main', network: 'ethereum-sepolia' } });
+  await callbacks.execute({ executionPayload: { walletName: 'main', network: 'ethereum-sepolia' }, payloadHash: 'sha256' });
+  assert.deepEqual(calls.filter(([name]) => name === 'credential').map((x) => x[2]), [
+    'prepare-cloud-transaction', 'execute-approved-transaction'
+  ]);
+});

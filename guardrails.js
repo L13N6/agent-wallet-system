@@ -160,10 +160,14 @@ function sumDailySpend(history, details, startMs, now) {
     event.reservationId && !committed.has(event.reservationId)
   );
   const claimedIds = new Set(claimed.map((event) => event.reservationId));
+  const releasedIds = new Set(history.filter((event) =>
+    event.type === 'spend.reservation-released' && event.reservationId
+  ).map((event) => event.reservationId));
   const pending = history.filter((event) =>
     event.type === 'spend.reserved' && sameSpendKey(event, details) &&
     Date.parse(event.at) <= now && Number(event.expiresAt) > now &&
-    event.reservationId && !committed.has(event.reservationId) && !claimedIds.has(event.reservationId)
+    event.reservationId && !committed.has(event.reservationId) &&
+    !claimedIds.has(event.reservationId) && !releasedIds.has(event.reservationId)
   );
   const claimedSpend = claimed.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);
   return pending.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), used + claimedSpend);
@@ -173,11 +177,16 @@ function findReservation(history, event, now) {
   const committed = new Set(history.filter((entry) =>
     SPEND_EVENT_TYPES.has(entry.type) && entry.reservationId
   ).map((entry) => entry.reservationId));
+  const released = new Set(history.filter((entry) =>
+    entry.type === 'spend.reservation-released' && entry.reservationId
+  ).map((entry) => entry.reservationId));
   const amount = parseDecimal18(String(event.amount));
   return history.find((entry) =>
     entry.type === 'spend.reserved' && entry.reservationId &&
     Number(entry.expiresAt) > now && !committed.has(entry.reservationId) &&
-    sameSpendKey(entry, event) && parseDecimal18(String(entry.amount)) === amount
+    !released.has(entry.reservationId) && sameSpendKey(entry, event) &&
+    parseDecimal18(String(entry.amount)) === amount &&
+    (!event.to || normalizeRecipient(event.network, entry.to) === normalizeRecipient(event.network, event.to))
   );
 }
 
@@ -222,6 +231,15 @@ function claimSpendReservationForBroadcast(reservationId, details = {}) {
     if (details.walletName && reservation.walletName !== details.walletName) throw new Error('Wallet policy reservation wallet mismatch');
     if (details.network && reservation.network !== details.network) throw new Error('Wallet policy reservation network mismatch');
     if (details.asset && reservation.asset !== details.asset) throw new Error('Wallet policy reservation asset mismatch');
+    if (details.amount !== undefined && parseDecimal18(String(reservation.amount)) !== parseDecimal18(String(details.amount))) {
+      throw new Error('Wallet policy reservation amount mismatch');
+    }
+    if (details.to && normalizeRecipient(details.network, reservation.to) !== normalizeRecipient(details.network, details.to)) {
+      throw new Error('Wallet policy reservation recipient mismatch');
+    }
+    if (history.some((event) => event.type === 'spend.reservation-released' && event.reservationId === reservationId)) {
+      throw new Error('Wallet policy blocked this transaction: daily spend reservation was released');
+    }
     appendAuditUnlocked(makeAuditRecord({
       type: 'spend.broadcast-claimed',
       walletName: reservation.walletName,
@@ -234,6 +252,88 @@ function claimSpendReservationForBroadcast(reservationId, details = {}) {
       status: 'claimed'
     }));
     return { claimed: true, expiresAt: Number(reservation.expiresAt) };
+  });
+}
+
+function releaseSpendReservation(reservationId, details = {}) {
+  if (!reservationId) return { released: false, reason: 'no-daily-limit-reservation' };
+  return withPolicyLock(() => {
+    const history = readAuditLog();
+    const reservation = history.find((event) => event.type === 'spend.reserved' && event.reservationId === reservationId);
+    if (!reservation) return { released: false, reason: 'reservation-not-found' };
+    if (details.walletName && reservation.walletName !== details.walletName) throw new Error('Wallet policy reservation wallet mismatch');
+    if (details.network && reservation.network !== details.network) throw new Error('Wallet policy reservation network mismatch');
+    if (details.asset && reservation.asset !== details.asset) throw new Error('Wallet policy reservation asset mismatch');
+    if (details.amount !== undefined && parseDecimal18(String(reservation.amount)) !== parseDecimal18(String(details.amount))) {
+      throw new Error('Wallet policy reservation amount mismatch');
+    }
+    if (details.to && normalizeRecipient(details.network, reservation.to) !== normalizeRecipient(details.network, details.to)) {
+      throw new Error('Wallet policy reservation recipient mismatch');
+    }
+    if (history.some((event) => event.type === 'spend.broadcast-claimed' && event.reservationId === reservationId) ||
+        history.some((event) => SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed')) {
+      throw new Error('Wallet policy cannot release a reservation after broadcast was claimed');
+    }
+    if (history.some((event) => event.type === 'spend.reservation-released' && event.reservationId === reservationId)) {
+      return { released: false, reason: 'already-released' };
+    }
+    appendAuditUnlocked(makeAuditRecord({
+      type: 'spend.reservation-released',
+      walletName: reservation.walletName, network: reservation.network,
+      asset: reservation.asset, amount: reservation.amount, to: reservation.to,
+      reservationId, status: 'released'
+    }));
+    return { released: true };
+  });
+}
+
+function stableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+  return '{' + Object.keys(value).sort().map((key) =>
+    JSON.stringify(key) + ':' + stableStringify(value[key])
+  ).join(',') + '}';
+}
+
+function getPolicyHash(policy = readPolicy()) {
+  if (!policy) return null;
+  return crypto.createHash('sha256').update(stableStringify(policy), 'utf8').digest('hex');
+}
+
+function revalidateTransferPolicy({ reservationId, details, policyHash }) {
+  return withPolicyLock(() => {
+    const policy = readPolicy();
+    if (!policy) throw new Error('Cloud transaction blocked: wallet policy is missing');
+    if (typeof policyHash !== 'string' || getPolicyHash(policy) !== policyHash) {
+      throw new Error('Cloud transaction blocked: wallet policy changed after approval');
+    }
+    const config = selectPolicy(policy, details.walletName, details.network) || {};
+    if (details.skipRecipientWhitelist !== true) enforceRecipientPolicy(config, details);
+    const amount = parseDecimal18(String(details.amount));
+    const maxMap = config.maxPerTransaction || {};
+    if (maxMap[details.asset] !== undefined && amount > parseDecimal18(String(maxMap[details.asset]))) {
+      throw new Error('Cloud transaction blocked: maxPerTransaction policy failed');
+    }
+    const dailyMap = config.dailySpendLimits || {};
+    if (dailyMap[details.asset] !== undefined && !reservationId) {
+      throw new Error('Cloud transaction blocked: daily spend reservation is missing');
+    }
+    if (reservationId) {
+      const history = readAuditLog();
+      const reservation = history.find((event) => event.type === 'spend.reserved' && event.reservationId === reservationId);
+      const released = history.some((event) => event.type === 'spend.reservation-released' && event.reservationId === reservationId);
+      const claimed = history.some((event) => event.type === 'spend.broadcast-claimed' && event.reservationId === reservationId);
+      const committed = history.some((event) => SPEND_EVENT_TYPES.has(event.type) && event.reservationId === reservationId && event.status !== 'failed');
+      if (!reservation || released || claimed || committed || Number(reservation.expiresAt) <= Date.now()) {
+        throw new Error('Cloud transaction blocked: reservation is missing, expired, released, or already used');
+      }
+      if (!sameSpendKey(reservation, details) ||
+          parseDecimal18(String(reservation.amount)) !== amount ||
+          normalizeRecipient(details.network, reservation.to) !== normalizeRecipient(details.network, details.to)) {
+        throw new Error('Cloud transaction blocked: reservation does not match the approved transaction');
+      }
+    }
+    return true;
   });
 }
 
@@ -338,9 +438,13 @@ async function assertRecipientAllowed(details) {
   return { enforced: true };
 }
 
-async function assertTransferAllowed(details) {
+async function assertTransferAllowed(details, options = {}) {
   const policy = readPolicy();
-  if (!policy) return { enforced: false };
+  if (!policy) {
+    if (options.requirePolicy === true) throw new Error('Cloud transaction blocked: wallet policy is missing');
+    return { enforced: false };
+  }
+  const policyHash = getPolicyHash(policy);
   const config = selectPolicy(policy, details.walletName, details.network) || {};
   if (details.skipRecipientWhitelist !== true) enforceRecipientPolicy(config, details);
   const amount = parseDecimal18(String(details.amount));
@@ -354,12 +458,14 @@ async function assertTransferAllowed(details) {
     const reservationId = reserveDailySpend(
       details, amount, parseDecimal18(String(dailyMap[details.asset]))
     );
-    return { enforced: true, reservationId, reservationExpiresInMs: RESERVATION_TTL_MS };
+    return { enforced: true, policyHash, reservationId, reservationExpiresInMs: RESERVATION_TTL_MS };
   }
-  return { enforced: true };
+  return { enforced: true, policyHash };
 }
 
 module.exports = {
   assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy,
-  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, claimSpendReservationForBroadcast, RESERVATION_TTL_MS
+  writePolicy, getPolicyHash, revalidateTransferPolicy, releaseSpendReservation,
+  parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend,
+  claimSpendReservationForBroadcast, RESERVATION_TTL_MS
 };
