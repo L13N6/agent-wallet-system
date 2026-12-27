@@ -121,7 +121,7 @@ test('daily spending reservations are atomic under parallel requests', async () 
   }), /daily spend limit/);
 });
 
-test('broadcast requires a live unconsumed daily-spend reservation', async () => {
+test('broadcast claim requires a live daily-spend reservation and is one-shot', async () => {
   try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
   guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
   const policy = await guard.assertTransferAllowed({
@@ -132,26 +132,43 @@ test('broadcast requires a live unconsumed daily-spend reservation', async () =>
     to: '0x0000000000000000000000000000000000000006'
   });
   assert.ok(policy.reservationId);
-  assert.equal(
+  assert.deepEqual(
     guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
-    }).active,
-    true
+    }),
+    { claimed: true, expiresAt: Number(guard.readAuditLog().find((event) => event.reservationId === policy.reservationId).expiresAt) }
   );
-
-  const history = guard.readAuditLog();
-  const reservation = history.find((event) => event.reservationId === policy.reservationId);
-  reservation.expiresAt = Date.now() - 1;
-  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\n') + '\n', { mode: 0o600 });
   assert.throws(
     () => guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
+    }),
+    /already claimed/
+  );
+});
+
+test('expired spend reservations cannot be claimed', async () => {
+  try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
+  guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
+  const policy = await guard.assertTransferAllowed({
+    walletName: 'expired-wallet',
+    network: 'base',
+    asset: 'ETH',
+    amount: '0.25',
+    to: '0x0000000000000000000000000000000000000008'
+  });
+  const history = guard.readAuditLog();
+  const reservation = history.find((event) => event.reservationId === policy.reservationId);
+  reservation.expiresAt = Date.now() - 1;
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\\n') + '\\n', { mode: 0o600 });
+  assert.throws(
+    () => guard.claimSpendReservationForBroadcast(policy.reservationId, {
+      walletName: 'expired-wallet', network: 'base', asset: 'ETH'
     }),
     /reservation expired/
   );
 });
 
-test('spend reservation cannot be reused or applied to a different wallet', async () => {
+test('spend reservation cannot be claimed by another wallet or reused after broadcast', async () => {
   try { fs.unlinkSync(process.env.AGENT_WALLET_AUDIT_LOG); } catch {}
   guard.writePolicy({ version: 1, default: { dailySpendLimits: { ETH: '1' } } });
   const policy = await guard.assertTransferAllowed({
@@ -167,6 +184,9 @@ test('spend reservation cannot be reused or applied to a different wallet', asyn
     }),
     /wallet mismatch/
   );
+  guard.claimSpendReservationForBroadcast(policy.reservationId, {
+    walletName: 'reservation-owner', network: 'base', asset: 'ETH'
+  });
   guard.recordAudit({
     type: 'transfer.broadcast', walletName: 'reservation-owner', network: 'base',
     asset: 'ETH', amount: '0.1', reservationId: policy.reservationId, status: 'success'
