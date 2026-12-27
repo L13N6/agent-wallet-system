@@ -11,10 +11,26 @@ function getDataPath(envName, fallback) {
 
 function ensurePrivateDirectory(filePath) {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const created = fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Wallet data directory must be a real directory');
-  if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
+  if (process.platform !== 'win32') {
+    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+      throw new Error('Wallet data directory must be owned by the current user');
+    }
+    if ((stat.mode & 0o1000) !== 0) {
+      throw new Error('Wallet data directory must not be a shared or sticky directory');
+    }
+    const mode = stat.mode & 0o777;
+    if (mode !== 0o700) {
+      const createdPath = typeof created === 'string' ? path.resolve(created) : null;
+      if (createdPath === path.resolve(dir)) {
+        fs.chmodSync(dir, 0o700);
+      } else {
+        throw new Error('Wallet data directory must already have owner-only permissions (0700); refusing to change an existing parent directory');
+      }
+    }
+  }
 }
 
 function parseDecimal18(value) {
