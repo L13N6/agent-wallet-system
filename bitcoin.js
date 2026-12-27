@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -44,6 +44,17 @@ function getNetworkConfig(network = 'mainnet') {
   const config = NETWORKS[key];
   if (!config) throw new Error(`Unsupported Bitcoin network '${network}'`);
   return { network: key, ...config };
+}
+
+function getFeeLimitSats(amountSats, options = {}) {
+  const amount = BigInt(amountSats);
+  const absoluteLimit = options.maxFeeSats === undefined ? 50000n : BigInt(options.maxFeeSats);
+  const percentBps = options.maxFeePercentBps === undefined ? 1000n : BigInt(options.maxFeePercentBps);
+  if (amount <= 0n) throw new RangeError('Bitcoin amount must be positive');
+  if (absoluteLimit <= 0n) throw new RangeError('maxFeeSats must be positive');
+  if (percentBps <= 0n || percentBps > 10000n) throw new RangeError('maxFeePercentBps must be between 1 and 10000');
+  const proportionalLimit = amount * percentBps / 10000n;
+  return proportionalLimit < absoluteLimit ? proportionalLimit : absoluteLimit;
 }
 
 async function createWallet(walletName, password, network = 'mainnet') {
@@ -134,26 +145,27 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     tx.sign(privateKey);
     tx.finalize();
     const actualFee = BigInt(tx.fee);
-    const maxFee = options.maxFeeSats === undefined ? 1000000n : BigInt(options.maxFeeSats);
-    if (actualFee > maxFee) throw new Error(`Estimated Bitcoin fee ${actualFee} sats exceeds configured maximum ${maxFee} sats`);
+    const maxFee = getFeeLimitSats(rawAmount, options);
+    if (actualFee > maxFee) throw new Error(`Estimated Bitcoin fee ${actualFee} sats exceeds the configured absolute/proportional cap of ${maxFee} sats`);
     const details = {
       network: config.network, from: payment.address, to: toAddress,
       amountBTC: amount, amountSats: rawAmount.toString(), feeSats: actualFee.toString(),
-      feeRateSatVb: String(feePerByte), transactionId: tx.id
+      maxFeeSats: maxFee.toString(), feeRateSatVb: String(feePerByte), transactionId: tx.id
     };
-    await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
+    const policyResult = await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
     if (typeof options.confirm === 'function') {
       if (await options.confirm({ phrase: 'SEND BTC', prompt: 'Review the signed Bitcoin transaction before broadcast', details }) !== true) throw new Error('Transaction cancelled');
     } else {
       const { ask } = require('./wallet-store');
       if (await ask('Type SEND BTC to broadcast this transaction: ') !== 'SEND BTC') throw new Error('Transaction cancelled');
     }
+    claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `bitcoin-${config.network}`, asset: 'BTC' });
     const txid = await provider.sendTx(tx.hex);
-    recordAudit({ type: 'transfer.broadcast', walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, txHash: txid, fee: actualFee.toString(), status: 'broadcast' });
+    recordAudit({ type: 'transfer.broadcast', walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, txHash: txid, fee: actualFee.toString(), reservationId: policyResult.reservationId, status: 'broadcast' });
     return { txid, network: config.network, feeSats: actualFee.toString(), status: 'broadcast' };
   } finally {
     privateKey.fill(0);
   }
 }
 
-module.exports = { NETWORKS, getNetworkConfig, createWallet, getAddress, getProvider, getBalance, getUtxos, getHistory, transfer };
+module.exports = { NETWORKS, getNetworkConfig, getFeeLimitSats, createWallet, getAddress, getProvider, getBalance, getUtxos, getHistory, transfer };

@@ -72,10 +72,26 @@ function decrypt(encryptedText, password) {
 }
 
 function ensureSecureDirectory() {
-  fs.mkdirSync(STORE_DIR, { recursive: true, mode: 0o700 });
-  if (process.platform !== 'win32') fs.chmodSync(STORE_DIR, 0o700);
+  const created = fs.mkdirSync(STORE_DIR, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(STORE_DIR);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Wallet store directory must be a real directory, not a symlink');
+  if (process.platform !== 'win32') {
+    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+      throw new Error('Wallet store directory must be owned by the current user');
+    }
+    if ((stat.mode & 0o1000) !== 0) {
+      throw new Error('Wallet store directory must not be a shared or sticky directory');
+    }
+    const mode = stat.mode & 0o777;
+    if (mode !== 0o700) {
+      const createdPath = typeof created === 'string' ? path.resolve(created) : null;
+      if (createdPath === path.resolve(STORE_DIR)) {
+        fs.chmodSync(STORE_DIR, 0o700);
+      } else {
+        throw new Error('Wallet store directory must already have owner-only permissions (0700); refusing to change an existing parent directory');
+      }
+    }
+  }
 }
 
 function readStoreText() {

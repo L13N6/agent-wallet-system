@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { getProvider, assertNetwork, getNetworkConfig } = require('./evm');
 const { validateSlippageBps, parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const ROUTER_ABI = [
   'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] calldata path,address to,uint256 deadline) external returns (uint256[] memory amounts)',
@@ -30,7 +30,7 @@ const WRAPPED_NATIVE = Object.freeze({
 
 async function confirm(options, phrase, message, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, message, details }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase, prompt: message, details }) !== true) throw new Error('Transaction cancelled');
     return;
   }
   if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
@@ -39,6 +39,56 @@ async function confirm(options, phrase, message, details = {}) {
 function requiredAddress(value, label) {
   if (!ethers.isAddress(value)) throw new Error('Invalid ' + label + ' address');
   return ethers.getAddress(value);
+}
+
+function getTrustedRouters(network) {
+  const trusted = network === 'base' ? [BASE_ROUTER] : [];
+  const raw = process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
+  if (!raw) return [...new Set(trusted.map((address) => address.toLowerCase()))];
+  let configured;
+  try { configured = JSON.parse(raw); } catch { throw new Error('AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS must be valid JSON'); }
+  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) {
+    throw new Error('AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS must be a JSON object keyed by network');
+  }
+  const entries = configured[network] === undefined ? [] : configured[network];
+  if (!Array.isArray(entries)) throw new Error('Trusted router entries for ' + network + ' must be an array');
+  const configuredAddresses = entries.map((address) => requiredAddress(address, 'trusted router').toLowerCase());
+  return [...new Set([...trusted.map((address) => address.toLowerCase()), ...configuredAddresses])];
+}
+
+function assertTrustedRouter(network, address) {
+  if (!getTrustedRouters(network).includes(String(address).toLowerCase())) {
+    throw new Error('Router is not in the trusted Uniswap router allowlist for ' + network);
+  }
+  return true;
+}
+
+function shouldRefreshAllowance(currentAllowance) { return BigInt(currentAllowance) > 0n; }
+
+async function revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset, chosenRouter }) {
+  const remaining = await inputToken.allowance(wallet.address, chosenRouter);
+  if (remaining === 0n) return { revoked: false, alreadyZero: true };
+  const gasEstimate = await inputToken.approve.estimateGas(chosenRouter, 0n);
+  const gasLimit = gasEstimate * 120n / 100n;
+  const estimatedFee = gasLimit * await getFeePerGas(provider);
+  if (await provider.getBalance(wallet.address) < estimatedFee) {
+    throw new Error('Insufficient native balance to revoke the remaining Uniswap router allowance');
+  }
+  const revokeTx = await inputToken.approve(chosenRouter, 0n, { gasLimit });
+  const receipt = await revokeTx.wait();
+  if (!receipt || receipt.status !== 1) throw new Error('Uniswap router allowance revocation transaction failed');
+  const finalAllowance = await inputToken.allowance(wallet.address, chosenRouter);
+  if (finalAllowance !== 0n) throw new Error('Uniswap router allowance remained non-zero after revocation');
+  let auditWarning;
+  try {
+    recordAudit({
+      type: 'token.approval-revoked', walletName, network, asset,
+      amount: '0', to: chosenRouter, txHash: revokeTx.hash, status: 'success'
+    });
+  } catch (auditError) {
+    auditWarning = auditError.message;
+  }
+  return { revoked: true, txHash: revokeTx.hash, ...(auditWarning ? { auditWarning } : {}) };
 }
 
 async function getFeePerGas(provider) {
@@ -82,6 +132,7 @@ async function swap(options = {}) {
   if (walletData.chain && walletData.chain !== 'evm') throw new Error('Selected wallet is not an EVM wallet');
   const wallet = new ethers.Wallet(walletData.privateKey, provider);
   const chosenRouter = requiredAddress(routerAddress || (network === 'base' ? BASE_ROUTER : ''), 'router');
+  assertTrustedRouter(network, chosenRouter);
   const chosenTokenIn = requiredAddress(tokenIn || '', 'input token');
   const expectedWrapped = wrappedNativeAddress || WRAPPED_NATIVE[network];
   const chosenTokenOut = requiredAddress(tokenOut || expectedWrapped || '', 'output token');
@@ -100,12 +151,13 @@ async function swap(options = {}) {
   const router = new ethers.Contract(chosenRouter, ROUTER_ABI, wallet);
   const inputToken = new ethers.Contract(chosenTokenIn, ERC20_ABI, wallet);
   const outputToken = new ethers.Contract(chosenTokenOut, ERC20_ABI, provider);
-  const [inputDecimals, outputDecimals, inputSymbol, outputSymbol] = await Promise.all([
+  const [inputDecimals, outputDecimals, inputSymbol] = await Promise.all([
     inputToken.decimals(),
     outputToken.decimals(),
-    inputToken.symbol().catch(() => 'TOKEN'),
-    outputToken.symbol().catch(() => 'WRAPPED')
+    inputToken.symbol().catch(() => 'TOKEN')
   ]);
+  // swapExactTokensForETH unwraps the wrapped-native route output to the chain's gas asset.
+  const outputSymbol = config.symbol;
   if (Number(inputDecimals) > 36 || Number(outputDecimals) > 36) throw new Error('Unsupported token decimals');
 
   const amountIn = parseUnitsExact(amountText, Number(inputDecimals));
@@ -118,8 +170,9 @@ async function swap(options = {}) {
   const amountOutMin = quotedOut * BigInt(10000 - slippageBps) / 10000n;
   const deadline = Math.floor(Date.now() / 1000) + deadlineSeconds;
   let allowance = await inputToken.allowance(wallet.address, chosenRouter);
-  const needsApproval = allowance < amountIn;
-  await assertTransferAllowed({ walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, operation: 'swap' });
+  // Reset every pre-existing allowance so the swap only relies on a fresh exact approval.
+  const needsApproval = shouldRefreshAllowance(allowance);
+  const policyResult = await assertTransferAllowed({ walletName, network, asset: inputSymbol, amount: amountText, to: wallet.address, operation: 'swap' });
 
   console.log('Network: ' + network + ' (chainId ' + chainId + ')');
   console.log('Wallet: ' + wallet.address);
@@ -130,6 +183,10 @@ async function swap(options = {}) {
   console.log('Slippage: ' + (slippageBps / 100) + '%');
   console.log('Deadline: ' + new Date(deadline * 1000).toISOString());
 
+  let approvalCreated = false;
+  let swapBroadcastAttempted = false;
+  let swapReceipt = null;
+  try {
   if (needsApproval) {
     if (allowance > 0n) {
       const resetGas = await inputToken.approve.estimateGas(chosenRouter, 0n);
@@ -164,6 +221,7 @@ async function swap(options = {}) {
     const approvalTx = await inputToken.approve(chosenRouter, amountIn, { gasLimit: approvalGas * 120n / 100n });
     const approvalReceipt = await approvalTx.wait();
     if (!approvalReceipt || approvalReceipt.status !== 1) throw new Error('Token approval failed');
+    approvalCreated = true;
     recordAudit({ type: 'token.approval', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: approvalTx.hash, status: 'success' });
     allowance = await inputToken.allowance(wallet.address, chosenRouter);
     if (allowance < amountIn) throw new Error('Token allowance did not reach the required amount');
@@ -186,20 +244,59 @@ async function swap(options = {}) {
     minimumOutput: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
     slippageBps, estimatedGas: gasLimit.toString(), estimatedFee: ethers.formatEther(estimatedFee), deadline
   });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network, asset: inputSymbol });
+  swapBroadcastAttempted = true;
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
-  const receipt = await tx.wait();
-  if (!receipt || receipt.status !== 1) throw new Error('Swap transaction failed on-chain');
-  recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, status: 'success' });
-  console.log('Swap confirmed: ' + tx.hash + ' (block ' + receipt.blockNumber + ')');
-  return {
+  swapReceipt = await tx.wait();
+  if (!swapReceipt || swapReceipt.status !== 1) throw new Error('Swap transaction failed on-chain');
+
+  const result = {
     hash: tx.hash,
-    blockNumber: receipt.blockNumber,
+    blockNumber: swapReceipt.blockNumber,
     chainId: chainId.toString(),
     amountIn: amountText,
     expectedAmountOut: ethers.formatUnits(quotedOut, Number(outputDecimals)),
     minimumAmountOut: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
     slippageBps
   };
+  if (approvalCreated) {
+    try {
+      const cleanup = await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
+      result.approvalCleanup = 'revoked-or-already-zero';
+      if (cleanup?.auditWarning) result.auditWarning = 'Approval was revoked, but the audit log write failed: ' + cleanup.auditWarning;
+    } catch (cleanupError) {
+      result.approvalCleanup = 'failed';
+      result.approvalCleanupWarning = cleanupError.message;
+      try {
+        recordAudit({ type: 'token.approval-cleanup-failed', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, status: 'warning' });
+      } catch (_) {}
+    }
+  }
+  try {
+    recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
+  } catch (auditError) {
+    result.auditWarning = 'Swap confirmed, but audit log write failed: ' + auditError.message;
+  }
+  console.log('Swap confirmed: ' + tx.hash + ' (block ' + swapReceipt.blockNumber + ')');
+  return result;
+  } catch (error) {
+    if (approvalCreated && (!swapBroadcastAttempted || (swapReceipt && swapReceipt.status !== 1))) {
+      try {
+        await revokeRouterAllowance({ inputToken, provider, wallet, walletName, network, asset: inputSymbol, chosenRouter });
+      } catch (cleanupError) {
+        throw new Error(
+          error.message + '; SAFETY WARNING: the newly created exact router allowance may remain active because automatic revocation failed: ' + cleanupError.message,
+          { cause: error }
+        );
+      }
+    } else if (approvalCreated && swapBroadcastAttempted && !swapReceipt) {
+      throw new Error(
+        error.message + '; SAFETY WARNING: swap broadcast status is unknown; the newly created exact router allowance was not revoked to avoid racing a possibly pending swap.',
+        { cause: error }
+      );
+    }
+    throw error;
+  }
 }
 
 if (require.main === module) {
@@ -214,4 +311,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { swap, validateSlippageBps };
+module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter, revokeRouterAllowance, shouldRefreshAllowance };

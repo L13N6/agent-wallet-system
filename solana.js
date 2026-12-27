@@ -5,7 +5,7 @@ const tokenProgram = require('@solana-program/token');
 const bs58 = require('bs58');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const RPC = Object.freeze({
   mainnet: process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.solana.com',
@@ -13,9 +13,25 @@ const RPC = Object.freeze({
   testnet: process.env.SOLANA_TESTNET_RPC_URL || 'https://api.testnet.solana.com'
 });
 
+const CLUSTER_GENESIS_HASHES = Object.freeze({
+  mainnet: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+  testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY'
+});
+
 function getConnection(network = 'mainnet', rpcUrl) {
   if (!RPC[network] && !rpcUrl) throw new Error("Unknown Solana network '" + network + "'");
   return new Connection(rpcUrl || RPC[network], 'confirmed');
+}
+
+async function assertCluster(connection, network) {
+  const expected = CLUSTER_GENESIS_HASHES[network];
+  if (!expected) throw new Error("Unknown Solana cluster '" + network + "'");
+  const actual = await connection.getGenesisHash();
+  if (actual !== expected) {
+    throw new Error("Solana RPC cluster mismatch: expected " + network + " genesis hash " + expected + " but received " + actual);
+  }
+  return actual;
 }
 
 async function getKeypair(walletName, password) {
@@ -43,6 +59,7 @@ function formatUnits(value, decimals) {
 
 async function getBalance(walletName, password, network = 'mainnet') {
   const connection = getConnection(network);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const lamports = await connection.getBalance(keypair.publicKey, 'confirmed');
   return { address: keypair.publicKey.toBase58(), network, balance: formatUnits(lamports, 9), symbol: 'SOL' };
@@ -78,6 +95,7 @@ async function requireConfirmation(options, phrase, prompt, details = {}) {
 
 async function transfer(walletName, password, toAddress, amount, network = 'mainnet', options = {}) {
   const connection = getConnection(network, options.rpcUrl);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const recipient = new PublicKey(toAddress);
   const lamports = parseUnitsExact(amount, 9);
@@ -91,20 +109,22 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   console.log('Network: ' + network);
   console.log('From: ' + keypair.publicKey.toBase58());
   console.log('To: ' + recipient.toBase58());
-  await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), operation: 'transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), operation: 'transfer' });
   console.log('Amount: ' + amount + ' SOL');
   console.log('Estimated fee: ' + formatUnits(fee, 9) + ' SOL');
   await requireConfirmation(options, 'SEND', 'Review the native SOL transfer', {
     network, from: keypair.publicKey.toBase58(), to: recipient.toBase58(), asset: 'SOL',
     amount, estimatedFee: formatUnits(fee, 9)
   });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: 'SOL' });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, status: 'confirmed' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, status: 'confirmed' };
 }
 
 async function transferToken(walletName, password, tokenMint, toAddress, amount, network = 'mainnet', options = {}) {
   const connection = getConnection(network, options.rpcUrl);
+  await assertCluster(connection, network);
   const keypair = await getKeypair(walletName, password);
   const mint = new PublicKey(tokenMint);
   const recipient = new PublicKey(toAddress);
@@ -159,7 +179,7 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
 
   console.log('Network: ' + network);
   console.log('From: ' + keypair.publicKey.toBase58());
-  await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), operation: 'token-transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), operation: 'token-transfer' });
   console.log('Mint: ' + mint.toBase58());
   console.log('To: ' + recipient.toBase58());
   console.log('Destination ATA: ' + destinationAta);
@@ -171,9 +191,10 @@ async function transferToken(walletName, password, tokenMint, toAddress, amount,
     destinationTokenAccount: destinationAta.toBase58(), amount, decimals,
     estimatedFee: formatUnits(fee, 9), destinationAtaRent: formatUnits(rent, 9)
   });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), txHash: signature, status: 'confirmed' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: mint.toBase58(), amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, destinationTokenAccount: destinationAta, status: 'confirmed' };
 }
 
-module.exports = { getConnection, getKeypair, getBalance, transfer, transferToken };
+module.exports = { RPC, CLUSTER_GENESIS_HASHES, getConnection, assertCluster, getKeypair, getBalance, transfer, transferToken };
