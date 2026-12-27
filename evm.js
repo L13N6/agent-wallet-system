@@ -3,7 +3,7 @@
 const { ethers } = require('ethers');
 const { loadWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   ethereum: { chainId: 1n, symbol: 'ETH', rpcEnv: 'ETHEREUM_RPC_URL', rpc: 'https://eth.llamarpc.com', explorer: 'https://etherscan.io' },
@@ -120,7 +120,7 @@ async function transferNative(walletName, password, toAddress, amount, network =
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  await assertTransferAllowed({ walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' });
   console.log('To: ' + request.to);
   console.log('Amount: ' + amount + ' ' + config.symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
@@ -128,10 +128,11 @@ async function transferNative(walletName, password, toAddress, amount, network =
     network, chainId: config.chainId.toString(), from: wallet.address, to: request.to,
     asset: config.symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
   });
+  assertSpendReservationActive(policyResult.reservationId, { walletName, network, asset: config.symbol });
   const tx = await wallet.sendTransaction({ ...request, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Native transfer failed on-chain');
-  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: config.symbol, amount: String(amount), to: request.to, txHash: tx.hash, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: config.symbol, amount: String(amount), to: request.to, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 
@@ -166,7 +167,7 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  await assertTransferAllowed({ walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' });
+  const policyResult = await assertTransferAllowed({ walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' });
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
   console.log('To: ' + recipient);
   console.log('Amount: ' + amount + ' ' + symbol);
@@ -175,10 +176,11 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
     network, chainId: config.chainId.toString(), from: wallet.address, to: recipient,
     token: ethers.getAddress(tokenAddress), symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
   });
+  assertSpendReservationActive(policyResult.reservationId, { walletName, network, asset: symbol });
   const tx = await token.transfer(recipient, value, { gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token transfer failed on-chain');
-  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: symbol, amount: String(amount), to: recipient, txHash: tx.hash, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: symbol, amount: String(amount), to: recipient, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 
