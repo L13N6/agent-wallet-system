@@ -249,6 +249,20 @@ test('active spend reservations continue counting across UTC midnight', () => {
   assert.equal(used, 400000000000000000n);
 });
 
+test('claimed broadcast reservations remain charged after their 30-minute lease expires', () => {
+  const start = Date.parse('2026-12-27T00:00:00.000Z');
+  const now = Date.parse('2026-12-27T12:00:00.000Z');
+  const details = { walletName: 'claimed-wallet', network: 'base', asset: 'ETH' };
+  const history = [{
+    type: 'spend.reserved', ...details, amount: '0.3', reservationId: 'claimed-reservation',
+    expiresAt: Date.parse('2026-12-27T00:31:00.000Z'), at: '2026-12-27T00:01:00.000Z'
+  }, {
+    type: 'spend.broadcast-claimed', ...details, amount: '0.3', reservationId: 'claimed-reservation',
+    expiresAt: Date.parse('2026-12-27T00:31:00.000Z'), status: 'claimed', at: '2026-12-27T00:02:00.000Z'
+  }];
+  assert.equal(guard.sumDailySpend(history, details, start, now), 300000000000000000n);
+});
+
 test('committed reservations from before UTC midnight do not consume the next day limit', () => {
   const now = Date.parse('2026-12-28T00:05:00.000Z');
   const startOfDay = Date.parse('2026-12-28T00:00:00.000Z');
