@@ -17,7 +17,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
-- **Cloud Agent / Muse API**: OpenAPI operations for preparing EVM transfer intents and a separate Sensitive Write finalizer. The finalizer is intended to be classified by Muse as Sensitive Write so Sentinel requests Allow once or Deny on every invocation; the backend verifies the exact approved summary and wallet policy before signing and broadcasting.
+- **Cloud Agent / Muse API**: A remote Agent Wallet System signer exposes OpenAPI transaction intents and a separate Muse Sensitive Write finalizer. The isolated backend—not the user wallet—signs and broadcasts with the agent's own wallet after the per-use Sentinel gate, exact-summary integrity check and wallet-policy validation. Muse never receives the private key or wallet-store password.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
 ## Supported Networks
@@ -102,7 +102,7 @@ See [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md).
 ## Installation guides
 
 - [Install locally and create a test EVM wallet](docs/INSTALL-LOCAL.md).
-- [Install in the Muse.ai cloud workspace](docs/INSTALL-MUSE-CLOUD.md). This guide keeps wallet data inside the workspace rather than `$HOME/.agent-wallet-system`.
+- [Connect Muse to a remote Agent Wallet System signer](docs/INSTALL-MUSE-CLOUD.md). The wallet and signing keys stay on a separate backend host; Muse receives only the API connector.
 
 ## Requirements
 
