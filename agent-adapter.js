@@ -133,6 +133,17 @@ function createAgentAdapter({ getPassword, confirm }) {
       }
     }),
     wallets: Object.freeze({
+      async create(walletName, chain, network = 'mainnet') {
+        if (!['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) throw new Error('Unsupported wallet family');
+        const password = await passwordFor(walletName, network, 'create-wallet');
+        if (await confirm({ phrase: 'CREATE WALLET', prompt: 'Create a new encrypted ' + chain + ' wallet named ' + walletName, details: { walletName, chain, network } }) !== true) throw new Error('Wallet creation cancelled');
+        let result;
+        if (chain === 'evm') result = require('./generate').generateWallet(walletName, password);
+        else if (chain === 'solana') result = await require('./generate-solana').generateSolanaWallet(walletName, password);
+        else if (chain === 'sui') result = await sui.createWallet(walletName, password, network);
+        else result = await bitcoin.createWallet(walletName, password, network);
+        return { walletName, chain, network, ...result };
+      },
       async list() {
         const password = await passwordFor('__wallet_store__', 'local', 'list-wallets');
         return walletManager.list(password);

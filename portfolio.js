@@ -1,6 +1,7 @@
 'use strict';
 
 const { ethers } = require('ethers');
+const { PublicKey } = require('@solana/web3.js');
 const { loadWallet } = require('./wallet-store');
 const evm = require('./evm');
 const sui = require('./sui');
@@ -56,6 +57,16 @@ async function getWalletPortfolio(walletName, password, options = {}) {
 async function getPublicPortfolio(request) {
   const results = [];
   for (const item of request.evm || []) results.push(await getEvmPortfolio(item.address, item.network, item.tokens || [], item));
+  for (const item of request.solana || []) {
+    let owner;
+    try { owner = new PublicKey(item.address); } catch { throw new Error('Invalid public Solana address'); }
+    const network = item.network || 'mainnet';
+    const connection = solana.getConnection(network, item.rpcUrl);
+    const lamports = BigInt(await connection.getBalance(owner, 'confirmed'));
+    const whole = lamports / 1000000000n;
+    const fractional = (lamports % 1000000000n).toString().padStart(9, '0').replace(/0+$/, '');
+    results.push({ address: owner.toBase58(), network, assets: [{ symbol: 'SOL', type: 'native', decimals: 9, rawBalance: lamports.toString(), balance: fractional ? `${whole}.${fractional}` : whole.toString() }] });
+  }
   for (const item of request.sui || []) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(item.address || '')) throw new Error('Invalid public Sui address');
     const client = await sui.getClient(item.network || 'mainnet', item.rpcUrl);

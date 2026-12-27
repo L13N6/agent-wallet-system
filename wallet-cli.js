@@ -22,7 +22,7 @@ function usage() {
     'Wallets: node wallet-cli.js wallets create|list|address|remove ...',
     'Portfolio: node wallet-cli.js portfolio wallet <wallet> [network]',
     'LI.FI: node wallet-cli.js lifi status <txHash> <fromNetwork> [toNetwork]',
-    'Security: node wallet-cli.js security token <network> <tokenAddress>',
+    'Security: node wallet-cli.js security token <network> <tokenAddress> | revoke <wallet> <network> <token> <spender>',
     'Audit: node wallet-cli.js audit list [wallet] [network] [type]',
     'Policy: node wallet-cli.js policy show',
     '',
@@ -139,6 +139,7 @@ async function main() {
       const [walletName, network = 'mainnet'] = args;
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
+      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
       console.log(JSON.stringify(await sui.createWallet(walletName, password, network), null, 2));
       return;
     }
@@ -161,6 +162,7 @@ async function main() {
       const [walletName, network = 'mainnet'] = args;
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
+      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
       console.log(JSON.stringify(await btc.createWallet(walletName, password, network), null, 2));
       return;
     }
@@ -190,6 +192,14 @@ async function main() {
     const [hash, fromNetwork, toNetwork] = args;
     if (!hash || !fromNetwork) return usage();
     console.log(JSON.stringify(await require('./lifi').getStatus(hash, fromNetwork, toNetwork), null, 2));
+    return;
+  }
+
+  if (family === 'security' && action === 'revoke') {
+    const [walletName, network, token, spender] = args;
+    if (!walletName || !network || !token || !spender) return usage();
+    const password = await ask('Wallet-store password: ', true);
+    console.log(JSON.stringify(await require('./security').revokeApproval(walletName, password, network, token, spender), null, 2));
     return;
   }
 

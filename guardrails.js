@@ -113,7 +113,7 @@ async function assertTransferAllowed(details) {
   if (dailyMap[details.asset] !== undefined) {
     const start = new Date(); start.setUTCHours(0, 0, 0, 0);
     const used = readAuditLog().filter((event) =>
-      event.type === 'transfer.broadcast' && event.status !== 'failed' &&
+      ['transfer.broadcast', 'swap.broadcast', 'bridge.broadcast'].includes(event.type) && event.status !== 'failed' &&
       event.walletName === details.walletName && event.network === details.network &&
       event.asset === details.asset && Date.parse(event.at) >= start.getTime()
     ).reduce((sum, event) => sum + parseDecimal18(String(event.amount)), 0n);

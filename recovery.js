@@ -23,6 +23,23 @@ async function main() {
     return;
   }
 
+  if (wallet.chain === 'bitcoin') {
+    if (wallet.mnemonic) {
+      console.log('Bitcoin BIP39 recovery phrase (write it down offline; never share it):');
+      console.log(wallet.mnemonic);
+      return;
+    }
+    console.log('Bitcoin private key (hex; write it down offline; never share it):');
+    console.log(wallet.privateKey);
+    return;
+  }
+
+  if (wallet.chain === 'sui') {
+    console.log('Sui private key (suiprivkey bech32; write it down offline; never share it):');
+    console.log(wallet.privateKey);
+    return;
+  }
+
   if (wallet.chain === 'solana') {
     const decode = bs58.decode || (bs58.default && bs58.default.decode);
     const encode = bs58.encode || (bs58.default && bs58.default.encode);
