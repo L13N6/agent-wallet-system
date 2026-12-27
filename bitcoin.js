@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -152,15 +152,16 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
       amountBTC: amount, amountSats: rawAmount.toString(), feeSats: actualFee.toString(),
       maxFeeSats: maxFee.toString(), feeRateSatVb: String(feePerByte), transactionId: tx.id
     };
-    await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
+    const policyResult = await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
     if (typeof options.confirm === 'function') {
       if (await options.confirm({ phrase: 'SEND BTC', prompt: 'Review the signed Bitcoin transaction before broadcast', details }) !== true) throw new Error('Transaction cancelled');
     } else {
       const { ask } = require('./wallet-store');
       if (await ask('Type SEND BTC to broadcast this transaction: ') !== 'SEND BTC') throw new Error('Transaction cancelled');
     }
+    assertSpendReservationActive(policyResult.reservationId, { walletName, network: `bitcoin-${config.network}`, asset: 'BTC' });
     const txid = await provider.sendTx(tx.hex);
-    recordAudit({ type: 'transfer.broadcast', walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, txHash: txid, fee: actualFee.toString(), status: 'broadcast' });
+    recordAudit({ type: 'transfer.broadcast', walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, txHash: txid, fee: actualFee.toString(), reservationId: policyResult.reservationId, status: 'broadcast' });
     return { txid, network: config.network, feeSats: actualFee.toString(), status: 'broadcast' };
   } finally {
     privateKey.fill(0);
