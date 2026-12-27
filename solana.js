@@ -5,7 +5,7 @@ const tokenProgram = require('@solana-program/token');
 const bs58 = require('bs58');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, assertSpendReservationActive, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
 
 const RPC = Object.freeze({
   mainnet: process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.solana.com',
@@ -116,8 +116,8 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     network, from: keypair.publicKey.toBase58(), to: recipient.toBase58(), asset: 'SOL',
     amount, estimatedFee: formatUnits(fee, 9)
   });
-  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: 'SOL' });
-  assertSpendReservationActive(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: 'SOL' });
+  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `solana-${network}`, asset: mint.toBase58() });
   const signature = await sendAndConfirmTransaction(connection, tx, [keypair], { commitment: 'confirmed', preflightCommitment: 'confirmed' });
   recordAudit({ type: 'transfer.broadcast', walletName, network: `solana-${network}`, asset: 'SOL', amount: String(amount), to: recipient.toBase58(), txHash: signature, reservationId: policyResult.reservationId, status: 'confirmed' });
   return { signature, network, status: 'confirmed' };
