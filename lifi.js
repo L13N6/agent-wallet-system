@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
 const { getProvider, getNetworkConfig, assertNetwork } = require('./evm');
-const { assertTransferAllowed, recordAudit } = require('./guardrails');
+const { assertTransferAllowed, assertRecipientAllowed, recordAudit } = require('./guardrails');
 
 const API_BASE = 'https://li.quest/v1';
 const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000';
@@ -140,7 +140,12 @@ async function executeQuote(options) {
   const nativeValue = request.value === undefined || request.value === null ? 0n : BigInt(request.value);
   await assertTransferAllowed({
     walletName: options.walletName, network: fromConfig.network, asset: original.inputSymbol,
-    amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge'
+    amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge',
+    skipRecipientWhitelist: true
+  });
+  await assertRecipientAllowed({
+    walletName: options.walletName, network: toConfig.network, to: fresh.action.toAddress,
+    asset: original.inputSymbol, amount: original.inputAmount
   });
   await approveIfRequired({ wallet, provider, quote: fresh, network: fromConfig.network, walletName: options.walletName, options });
   const tx = { to: ethers.getAddress(request.to), data: request.data || '0x', value: nativeValue, from: wallet.address };
