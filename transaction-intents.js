@@ -456,6 +456,13 @@ function createTransactionIntentService({
       await release(intent, 'payload-integrity-failure');
       throw new IntentError(409, 'Transaction intent integrity check failed');
     }
+    if (typeof intent.summaryHash !== 'string' || typeof intent.approvalHash !== 'string' ||
+        digest(intent.summary) !== intent.summaryHash ||
+        digest({ payloadHash: intent.payloadHash, summaryHash: intent.summaryHash }) !== intent.approvalHash) {
+      await transition(intent, 'awaiting_approval', 'tampered');
+      await release(intent, 'summary-integrity-failure');
+      throw new IntentError(409, 'Transaction intent summary integrity check failed');
+    }
 
     const approvalMessage = {
       domain: 'Agent Wallet System',

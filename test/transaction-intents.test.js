@@ -589,3 +589,27 @@ test('expired intent becomes terminal and releases its reservation when agent ch
   assert.equal((await store.get(intent.intentId)).status, 'expired');
   assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'expired'));
 });
+
+
+test('EIP-191 owner approval refuses a tampered display summary before signature verification', async () => {
+  let verificationCalls = 0;
+  const { service, store, events } = fixture({
+    verifyApproval: async () => { verificationCalls += 1; return true; }
+  });
+  const intent = await service.createIntent({
+    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000029'
+  });
+  const record = await store.get(intent.intentId);
+  record.summary.amount = '0.99';
+  await store.transition(intent.intentId, 'awaiting_approval', record);
+  await assert.rejects(() => service.decide({
+    ownerIdentity: OWNER,
+    intentId: intent.intentId,
+    decision: 'approve',
+    approvalProof: 'valid-proof-approve'
+  }), { statusCode: 409 });
+  assert.equal(verificationCalls, 0);
+  assert.equal((await store.get(intent.intentId)).status, 'tampered');
+  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'summary-integrity-failure'));
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+});
