@@ -169,6 +169,22 @@ test('committed reservations from before UTC midnight do not consume the next da
   assert.equal(used, 0n);
 });
 
+test('malformed audit log entries fail closed instead of being ignored', () => {
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, [
+    JSON.stringify({ type: 'transfer.broadcast', walletName: 'w1', network: 'base', asset: 'ETH', amount: '1', status: 'success', at: new Date().toISOString() }),
+    '{"type":"transfer.broadcast","amount":'
+  ].join('\n') + '\n', { mode: 0o600 });
+  assert.throws(() => guard.readAuditLog(), /malformed entry/);
+});
+
+test('audit log rejects group or world-readable permissions', () => {
+  if (process.platform === 'win32') return;
+  fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, JSON.stringify({ at: new Date().toISOString() }) + '\n', { mode: 0o600 });
+  fs.chmodSync(process.env.AGENT_WALLET_AUDIT_LOG, 0o644);
+  assert.throws(() => guard.readAuditLog(), /owner-only/);
+  fs.chmodSync(process.env.AGENT_WALLET_AUDIT_LOG, 0o600);
+});
+
 test('audit log reader does not silently truncate history at 5000 records', () => {
   const lines = Array.from({ length: 5005 }, (_, index) => JSON.stringify({ at: new Date().toISOString(), index }));
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, lines.join('\n') + '\n', { mode: 0o600 });
