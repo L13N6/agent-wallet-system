@@ -10,7 +10,7 @@ description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bit
 - Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
 - Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
 - The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
-- The repository does not currently include an MCP server or vendor-specific plugin.
+- The repository does not currently include an MCP server or vendor-specific plugin. Cloud agents can use the read-only REST handler and OpenAPI contract.
 
 ## Install
 Requires Node.js 22 or newer:
@@ -79,6 +79,19 @@ node wallet-cli.js policy show
 EVM network keys: ethereum, ethereum-sepolia, bsc, polygon, base, arbitrum, optimism, avalanche, avalanche-fuji, xlayer, xlayer-testnet, robinhood, robinhood-testnet, ink, ink-sepolia.
 
 Sui networks: mainnet and testnet. Bitcoin networks: mainnet and testnet. Bitcoin addresses are native SegWit P2WPKH (BIP84).
+
+## Cloud agent REST integration (read-only)
+
+A serverless-compatible HTTP handler is exported as createAgentApiHandler(). It is intended for cloud agents that call an authenticated REST connector rather than loading local Node.js modules. The handler uses a previously configured createAgentAdapter() instance and exposes read-only routes only:
+
+- GET /v1/capabilities
+- GET /v1/wallets
+- GET /v1/wallets/{walletName}/address
+- GET /v1/balances/{evm|solana|sui|bitcoin}/{walletName}
+- GET /v1/portfolio/{walletName}
+- GET /v1/audit, GET /v1/policy, and GET /v1/security/tokens/{network}/{tokenAddress}
+
+Provide a high-entropy bearer token from the backend's secret manager. The wallet-store password must also be retrieved by the trusted backend; never pass it in an API request or model prompt. The current wallet store is file-backed and requires persistent mounted storage in a cloud runtime. Do not use ephemeral function storage as the wallet database. Cloud transaction writes are intentionally unavailable until transaction intents and owner approvals are persisted and bound to the exact payload. See docs/cloud-agent-integration.md and openapi/agent-api.yaml.
 
 ## Generic agent adapter
 Provide callbacks from the host runtime:

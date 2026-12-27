@@ -1,0 +1,216 @@
+openapi: 3.1.0
+info:
+  title: Agent Wallet System Read-only Cloud API
+  version: 1.0.0
+  description: >
+    A serverless-compatible, bearer-authenticated read-only API for cloud agent
+    integrations. State-changing operations are intentionally excluded.
+servers:
+  - url: /
+security:
+  - BearerAuth: []
+paths:
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: List available read-only operations
+      responses:
+        '200':
+          description: Capability manifest
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/wallets:
+    get:
+      operationId: listWallets
+      summary: List wallet names and public metadata
+      responses:
+        '200':
+          description: Wallet list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/wallets/{walletName}/address:
+    get:
+      operationId: getWalletAddress
+      summary: Retrieve a wallet's public address
+      parameters:
+        - $ref: '#/components/parameters/WalletName'
+        - $ref: '#/components/parameters/Network'
+      responses:
+        '200':
+          description: Public address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/balances/{chain}/{walletName}:
+    get:
+      operationId: getWalletBalance
+      summary: Read a supported wallet balance
+      parameters:
+        - name: chain
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [evm, solana, sui, bitcoin]
+        - $ref: '#/components/parameters/WalletName'
+        - $ref: '#/components/parameters/Network'
+      responses:
+        '200':
+          description: Balance result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/portfolio/{walletName}:
+    get:
+      operationId: getWalletPortfolio
+      summary: Read a wallet portfolio
+      parameters:
+        - $ref: '#/components/parameters/WalletName'
+        - $ref: '#/components/parameters/Network'
+      responses:
+        '200':
+          description: Portfolio result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/audit:
+    get:
+      operationId: listAuditEvents
+      summary: Read wallet audit events
+      parameters:
+        - name: walletName
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: network
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: type
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          description: Audit events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/policy:
+    get:
+      operationId: getWalletPolicy
+      summary: Read the local wallet spending policy
+      responses:
+        '200':
+          description: Policy document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/security/tokens/{network}/{tokenAddress}:
+    get:
+      operationId: inspectToken
+      summary: Run a read-only token inspection
+      parameters:
+        - name: network
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tokenAddress
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: Token inspection result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque API token
+  parameters:
+    WalletName:
+      name: walletName
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-zA-Z0-9._-]{1,64}$'
+    Network:
+      name: network
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+  schemas:
+    DataResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          description: Result returned by the selected read-only wallet operation
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

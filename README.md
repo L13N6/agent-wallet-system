@@ -17,6 +17,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Autonomous DeFi Integration**: Uniswap V2-compatible swap execution with quote preview, minimum-output protection, bounded slippage, and exact-amount token approvals.
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
+- **Cloud Agent REST API**: Serverless-compatible, bearer-authenticated read-only HTTP API with an OpenAPI contract; state-changing cloud actions remain disabled pending transaction-bound asynchronous owner approval.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
 ## Supported Networks
@@ -78,10 +79,17 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | solana.js | Solana wallet loading, SOL balances and transfers, plus classic SPL Token transfers. |
 | uniswap-swap.js | Quote-first Uniswap V2-compatible swap engine with exact approvals and slippage protection. |
 | agent-adapter.js | Framework-neutral bridge for agent-hosted secret retrieval and user confirmation callbacks. |
+| agent-api.js | Serverless-compatible, bearer-authenticated read-only HTTP handler for cloud agents. |
 | wallet-cli.js | Interactive command-line interface for EVM and Solana operations. |
 | generate.js / generate-solana.js | EVM and Solana wallet generation. |
 | recovery.js | Explicitly confirmed recovery-material export for offline backup. |
 | index.js | CommonJS entry point for all modules. |
+
+## Cloud Agent REST API (Read-only)
+
+The repository includes a serverless-compatible HTTP handler for cloud agents. It exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. Every route requires a high-entropy bearer token. The API accepts GET requests only and intentionally exposes no transfers, swaps, bridges, imports, wallet deletion, or policy writes until a durable asynchronous approval flow is implemented.
+
+The OpenAPI contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml), and the runtime/storage boundary is documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). The current encrypted wallet store is file-backed, so a cloud deployment must mount persistent storage; ephemeral serverless filesystem paths are not a supported wallet database.
 
 ## Requirements
 

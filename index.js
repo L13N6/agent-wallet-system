@@ -6,6 +6,7 @@ module.exports = Object.freeze({
   solana: require('./solana'),
   swap: require('./uniswap-swap'),
   createAgentAdapter: require('./agent-adapter').createAgentAdapter,
+  createAgentApiHandler: require('./agent-api').createAgentApiHandler,
   sui: require('./sui'),
   bitcoin: require('./bitcoin'),
   lifi: require('./lifi'),
