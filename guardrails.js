@@ -121,7 +121,7 @@ function sumDailySpend(history, details, startMs, now) {
   const committed = new Set(broadcasts.map((event) => event.reservationId).filter(Boolean));
   const pending = history.filter((event) =>
     event.type === 'spend.reserved' && sameSpendKey(event, details) &&
-    Date.parse(event.at) >= startMs && Number(event.expiresAt) > now &&
+    Date.parse(event.at) <= now && Number(event.expiresAt) > now &&
     event.reservationId && !committed.has(event.reservationId)
   );
   return pending.reduce((sum, event) => sum + parseDecimal18(String(event.amount)), used);
@@ -269,5 +269,5 @@ async function assertTransferAllowed(details) {
 
 module.exports = {
   assertTransferAllowed, assertRecipientAllowed, recordAudit, readAuditLog, readPolicy,
-  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, RESERVATION_TTL_MS
+  writePolicy, parseDecimal18, normalizeRecipient, reserveDailySpend, sumDailySpend, RESERVATION_TTL_MS
 };
