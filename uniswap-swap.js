@@ -123,12 +123,13 @@ async function swap(options = {}) {
   const router = new ethers.Contract(chosenRouter, ROUTER_ABI, wallet);
   const inputToken = new ethers.Contract(chosenTokenIn, ERC20_ABI, wallet);
   const outputToken = new ethers.Contract(chosenTokenOut, ERC20_ABI, provider);
-  const [inputDecimals, outputDecimals, inputSymbol, outputSymbol] = await Promise.all([
+  const [inputDecimals, outputDecimals, inputSymbol] = await Promise.all([
     inputToken.decimals(),
     outputToken.decimals(),
-    inputToken.symbol().catch(() => 'TOKEN'),
-    outputToken.symbol().catch(() => 'WRAPPED')
+    inputToken.symbol().catch(() => 'TOKEN')
   ]);
+  // swapExactTokensForETH unwraps the wrapped-native route output to the chain's gas asset.
+  const outputSymbol = config.symbol;
   if (Number(inputDecimals) > 36 || Number(outputDecimals) > 36) throw new Error('Unsupported token decimals');
 
   const amountIn = parseUnitsExact(amountText, Number(inputDecimals));
