@@ -54,39 +54,34 @@ function errorJson(error) {
   return json(status, { error: message });
 }
 
-function createAgentTransactionHandler({ service, bearerToken, executeBearerToken, agentIdentity }) {
+function createAgentTransactionHandler({ service, bearerToken, agentIdentity }) {
   if (!service || typeof service.createIntent !== 'function' || typeof service.getForAgent !== 'function') {
     throw new TypeError('A transaction intent service is required');
   }
   if (typeof bearerToken !== 'string' || Buffer.byteLength(bearerToken, 'utf8') < 32) {
     throw new TypeError('bearerToken must contain at least 32 UTF-8 bytes');
   }
-  if (typeof executeBearerToken !== 'string' || Buffer.byteLength(executeBearerToken, 'utf8') < 32) {
-    throw new TypeError('executeBearerToken must contain at least 32 UTF-8 bytes');
-  }
-  const expectedAgent = crypto.createHash('sha256').update(bearerToken, 'utf8').digest();
-  const expectedExecute = crypto.createHash('sha256').update(executeBearerToken, 'utf8').digest();
-  if (crypto.timingSafeEqual(expectedAgent, expectedExecute)) {
-    throw new TypeError('Agent and execution credentials must be different');
-  }
   if (typeof agentIdentity !== 'string' || agentIdentity.length < 1 || agentIdentity.length > 128) {
     throw new TypeError('agentIdentity must be configured by the trusted backend');
   }
+  const expected = crypto.createHash('sha256').update(bearerToken).digest();
 
   return async function agentTransactionHandler(event = {}) {
+    const match = /^Bearer\s+([^\s]+)$/i.exec(getHeader(event.headers, 'authorization'));
+    const supplied = crypto.createHash('sha256').update(match ? match[1] : '').digest();
+    if (!crypto.timingSafeEqual(expected, supplied)) return json(401, { error: 'Unauthorized' }, { 'www-authenticate': 'Bearer' });
+
     const method = methodOf(event);
     const path = pathOf(event);
-    const executeSensitive = /^\/v1\/transaction-intents\/([0-9a-f-]{36})\/execute$/.exec(path);
-    const match = /^Bearer\s+([^\s]+)$/i.exec(getHeader(event.headers, 'authorization'));
-    const supplied = crypto.createHash('sha256').update(match ? match[1] : '', 'utf8').digest();
-    const expected = executeSensitive ? expectedExecute : expectedAgent;
-    if (!crypto.timingSafeEqual(expected, supplied)) {
-      return json(401, { error: 'Unauthorized' }, { 'www-authenticate': 'Bearer' });
-    }
-
     try {
-      if (executeSensitive) {
-        if (method !== 'POST') return json(404, { error: 'Resource not found' });
+      if (method === 'POST' && path === '/v1/transaction-intents') {
+        const request = parseBody(event);
+        const idempotencyKey = getHeader(event.headers, 'idempotency-key');
+        const intent = await service.createIntent({ agentId: agentIdentity, request, idempotencyKey });
+        return json(201, intent);
+      }
+      const executeSensitive = /^\/v1\/transaction-intents\/([0-9a-f-]{36})\/execute$/.exec(path);
+      if (method === 'POST' && executeSensitive) {
         const body = parseBody(event);
         if (Object.keys(body).length !== 1 || !body.approvedSummary ||
             typeof body.approvedSummary !== 'object' || Array.isArray(body.approvedSummary)) {
@@ -98,12 +93,6 @@ function createAgentTransactionHandler({ service, bearerToken, executeBearerToke
           approvedSummary: body.approvedSummary
         });
         return json(result.status === 'execution_unknown' ? 202 : 200, result);
-      }
-      if (method === 'POST' && path === '/v1/transaction-intents') {
-        const request = parseBody(event);
-        const idempotencyKey = getHeader(event.headers, 'idempotency-key');
-        const intent = await service.createIntent({ agentId: agentIdentity, request, idempotencyKey });
-        return json(201, intent);
       }
       const get = /^\/v1\/transaction-intents\/([0-9a-f-]{36})$/.exec(path);
       if (method === 'GET' && get) {

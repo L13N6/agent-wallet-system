@@ -18,7 +18,6 @@ const {
 const OWNER = 'wallet-owner-1';
 const AGENT = 'cloud-agent-muse';
 const TOKEN = 'a-very-long-test-agent-token-with-more-than-32-bytes';
-const EXECUTE_TOKEN = 'a-distinct-long-execution-token-with-more-than-32-bytes';
 const ID = '11111111-1111-4111-8111-111111111111';
 const REQUEST = { operation: 'evm.transferNative', walletName: 'main', network: 'ethereum-sepolia', to: '0x0000000000000000000000000000000000000002', amount: '0.01' };
 
@@ -209,7 +208,7 @@ test('secret-bearing prepared data is rejected', async () => {
 
 test('HTTP agent handler requires its own bearer token and idempotency key', async () => {
   const { service } = fixture();
-  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, executeBearerToken: EXECUTE_TOKEN, agentIdentity: AGENT });
+  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
   const unauthorized = await handler({ requestContext: { http: { method: 'POST' } }, rawPath: '/v1/transaction-intents', headers: {}, body: '{}' });
   assert.equal(unauthorized.statusCode, 401);
   const missingKey = await handler({
@@ -219,36 +218,9 @@ test('HTTP agent handler requires its own bearer token and idempotency key', asy
   assert.equal(missingKey.statusCode, 400);
 });
 
-test('agent and execution credentials are distinct and separately scoped', async () => {
-  const { service } = fixture();
-  assert.throws(
-    () => createAgentTransactionHandler({ service, bearerToken: TOKEN, executeBearerToken: TOKEN, agentIdentity: AGENT }),
-    /must be different/
-  );
-  const handler = createAgentTransactionHandler({
-    service, bearerToken: TOKEN, executeBearerToken: EXECUTE_TOKEN, agentIdentity: AGENT
-  });
-  const intent = await service.createIntent({
-    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-remote-scope-0001'
-  });
-  const executeTokenRead = await handler({
-    requestContext: { http: { method: 'GET' } },
-    rawPath: '/v1/transaction-intents/' + intent.intentId,
-    headers: { authorization: 'Bearer ' + EXECUTE_TOKEN }
-  });
-  const executeTokenCreate = await handler({
-    requestContext: { http: { method: 'POST' } },
-    rawPath: '/v1/transaction-intents',
-    headers: { authorization: 'Bearer ' + EXECUTE_TOKEN, 'idempotency-key': 'req-remote-scope-0002' },
-    body: JSON.stringify(REQUEST)
-  });
-  assert.equal(executeTokenRead.statusCode, 401);
-  assert.equal(executeTokenCreate.statusCode, 401);
-});
-
 test('HTTP owner approval cannot be accessed with agent identity alone', async () => {
   const { service } = fixture();
-  const agentHandler = createAgentTransactionHandler({ service, bearerToken: TOKEN, executeBearerToken: EXECUTE_TOKEN, agentIdentity: AGENT });
+  const agentHandler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
   const ownerHandler = createOwnerApprovalHandler({
     service,
     authenticateOwner: async (event) => event.ownerAuthenticated ? { ownerId: OWNER } : null
@@ -561,7 +533,7 @@ test('Sentinel Sensitive Write rejects changed transaction summary fields', asyn
 
 test('Sensitive Write HTTP route requires agent bearer auth and rejects changed summary', async () => {
   const { service, events } = fixture();
-  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, executeBearerToken: EXECUTE_TOKEN, agentIdentity: AGENT });
+  const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, agentIdentity: AGENT });
   const intent = await service.createIntent({
     agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000026'
   });
@@ -575,21 +547,15 @@ test('Sensitive Write HTTP route requires agent bearer auth and rejects changed 
   assert.equal(denied.statusCode, 401);
   assert.equal(events.some(([name]) => name === 'execute'), false);
 
-  const agentCredentialAttempt = await handler({
-    ...baseEvent, headers: { authorization: 'Bearer ' + TOKEN }
-  });
-  assert.equal(agentCredentialAttempt.statusCode, 401);
-  assert.equal(events.some(([name]) => name === 'execute'), false);
-
   const modified = await handler({
-    ...baseEvent, headers: { authorization: 'Bearer ' + EXECUTE_TOKEN },
+    ...baseEvent, headers: { authorization: 'Bearer ' + TOKEN },
     body: JSON.stringify({ approvedSummary: { ...current.summary, amount: '0.02' } })
   });
   assert.equal(modified.statusCode, 409);
   assert.equal(events.some(([name]) => name === 'execute'), false);
 
   const executed = await handler({
-    ...baseEvent, headers: { authorization: 'Bearer ' + EXECUTE_TOKEN }
+    ...baseEvent, headers: { authorization: 'Bearer ' + TOKEN }
   });
   assert.equal(executed.statusCode, 200);
   assert.equal(JSON.parse(executed.body).data.status, 'submitted');

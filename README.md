@@ -18,7 +18,7 @@ The project is not tied to OpenClaw or any single agent runtime. Any agent that 
 - **Custom Contract Interaction**: Build and simulate contract calls and execute read-only contract methods across supported EVM networks.
 - **Agent-Agnostic Integration**: Import the JavaScript API, use the CLI, or create an adapter using secure credential and approval callbacks. No framework-specific runtime dependency is required.
 - **Local-agent autonomous wallet**: An opt-in stdio MCP server lets a trusted local agent create and operate its own encrypted workspace wallet, then sign and broadcast policy-bounded EVM transfers without a user's browser-wallet signature.
-- **Muse Assistant wallet integration**: The Muse custom skill uses Bankr's officially documented Muse integration (Bankr CLI + Wallet API) with `BANKR_API_KEY` in Muse Secure Credentials Store. The provider provisions and operates the wallet; the raw private key is not stored in Muse Library.
+- **Optional Bankr provider example**: The repository contains a Bankr-backed Muse skill example, but Bankr is not the Agent Wallet System core and is not required by the wallet engine. It does not provide a self-managed Agent Wallet System keystore.
 - **Optional remote software signer**: Existing OpenAPI transaction-intent components can run on a separate backend, but a remote software signer is not automatically TEE/MPC custody.
 - **Recovery and Portability**: Configurable wallet-store path, EVM/Solana wallet generation, and explicitly confirmed offline recovery export.
 
@@ -84,6 +84,7 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | local-agent-mcp-server.js | Opt-in local-agent stdio MCP server for workspace wallet bootstrap, EVM reads/transfers, mandatory policy and audit access. |
 | muse-mcp-server.js | Signerless Muse guard; exposes no wallet tools and has no wallet-store dependency. |
 | agent-api.js | Serverless-compatible, bearer-authenticated read-only HTTP handler for cloud agents. |
+| remote-api.js | Framework-neutral HTTP router that composes read, transaction-intent, and optional owner-approval handlers. |
 | wallet-cli.js | Interactive command-line interface for EVM and Solana operations. |
 | generate.js / generate-solana.js | EVM and Solana wallet generation. |
 | recovery.js | Explicitly confirmed recovery-material export for offline backup. |
@@ -93,13 +94,15 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 
 The `local-agent` profile is for a trusted local agent. Configure [local-agent-mcp-server.js](local-agent-mcp-server.js) with `AGENT_WALLET_PROFILE=local`; it owns an encrypted workspace wallet and signs/broadcasts EVM native/ERC-20 transfers under mandatory spending limits. See [docs/INSTALL-LOCAL-AGENT.md](docs/INSTALL-LOCAL-AGENT.md).
 
-The `muse` profile uses the Muse Assistant custom skill in [muse-skill/agent-wallet-system/](muse-skill/agent-wallet-system/) with Bankr's documented Muse integration. Muse connects through Bankr CLI/Wallet API and keeps `BANKR_API_KEY` in Muse Secure Credentials Store. Bankr signup provisions an EVM and Solana wallet; the raw private key is not placed in Muse Library. Do not install `local-agent-mcp-server.js` or the legacy remote transaction-intent signer in Muse. See [docs/INSTALL-MUSE-WORKSPACE.md](docs/INSTALL-MUSE-WORKSPACE.md).
+The Muse skill folder is an optional Bankr-specific provider example, not the Agent Wallet System core and not a general Muse wallet authorization. Muse reported that custom stored-balance wallet execution is excluded for the account assessed in this project. Do not assume that a custom connector, remote signer, or Sensitive Write prompt overrides that restriction. See [docs/INSTALL-MUSE-CLOUD.md](docs/INSTALL-MUSE-CLOUD.md) and [docs/REMOTE-API-MODE.md](docs/REMOTE-API-MODE.md).
 
-## Optional Cloud Agent API
+## Remote API Mode
 
-The separate read-only API handler exposes wallet listing, public addresses, supported-chain balances, portfolio reads, audit history, policy reads, and token inspection. It remains GET-only. The transaction-intent handlers support policy-bound EVM transfer preparation and a legacy software-signer finalizer for independent deployments. They are not the Muse skill's wallet provider.
+Remote API Mode composes the existing read-only API and transaction-intent engine behind one framework-neutral HTTP router. Read operations, intent creation/status, and transaction execution use separate credentials. The remote backend retains the encrypted keystore and performs signing; the agent never receives private key material.
 
-The complete backend contract is in [openapi/agent-api.yaml](openapi/agent-api.yaml); the legacy connector contract is [openapi/muse-connector.yaml](openapi/muse-connector.yaml). Runtime and storage requirements are documented in [docs/cloud-agent-integration.md](docs/cloud-agent-integration.md). Cloud deployment still requires HTTPS hosting and persistent wallet storage.
+The current remote write path supports EVM native and ERC-20 transfers with immutable intents, idempotency, policy revalidation, and a separate execution capability token. Remote signing is a software-signer deployment, not TEE/MPC. Other chain-family writes, swaps, and bridges require separate remote execution adapters.
+
+See [docs/REMOTE-API-MODE.md](docs/REMOTE-API-MODE.md) for the architecture and deployment requirements. The Muse OpenAPI contract is a legacy reference only; the currently assessed Muse account reported custom wallet execution as excluded.
 
 ## Transaction intents and owner approval
 

@@ -2,17 +2,17 @@
 
 ## Status
 
-The repository includes serverless-compatible handlers for the read-only API, cloud-agent transaction intents, EIP-191 owner approval, authenticated conversation replies, and the Muse Sensitive Write finalizer for EVM transfers. This is application code for serverless runtimes, not a deploy-ready cloud stack. Local agents continue to use createAgentAdapter() directly.
+The repository includes reusable read-only API handlers, cloud-agent transaction intents, EIP-191 owner approval, authenticated conversation replies, and an EVM execution finalizer. Remote API Mode is agent-platform agnostic and is not a turnkey cloud stack. Local agents continue to use createAgentAdapter() directly.
 
 The read-only handler remains GET-only. Cloud EVM transfers use a prepared intent followed by a separate Sensitive Write finalizer, while signature-based owner approval remains available as an alternative. The intent binds the immutable payload hash, summary hash, combined approval hash, policy hash, one-time nonce, owner identity and expiry. Transfers fail closed when the wallet policy is missing or changes before broadcast.
 
 ## Muse runtime and remote signer separation
 
-Muse is only the agent runtime and Custom Connector client. **Do not clone this repository, generate a wallet, or store wallet material in the Muse workspace.** Run the Agent Wallet System transaction backend on a separate VPS/private cloud host controlled by the wallet operator. That backend owns the encrypted wallet store and performs EVM signing and broadcast itself after the Muse Sensitive Write finalizer is invoked.
+Remote API Mode runs on a separately administered host controlled by the wallet operator. The backend owns the encrypted wallet store and performs EVM signing and broadcasting. The agent runtime receives public wallet metadata and transaction summaries only. A platform may call this API only when its account and product policies explicitly permit custom stored-balance wallet execution. The Muse account assessed in this project reported that this category is excluded; a remote API, secure credential store, or approval prompt does not override that restriction.
 
 The Muse workspace contains only the OpenAPI connector and its opaque API bearer credential in Muse Secure Credentials Store. It must never contain the wallet private key, recovery phrase, wallet-store password, encrypted wallet file, signer logs or signing service credentials. The user does not connect a browser wallet or sign every transaction. Muse Sentinel's Allow once / Deny decision is the action-authorization gate; the remote Agent Wallet System signer signs the transaction with its own agent wallet after the intent, summary, policy and expiry checks pass.
 
-Follow [the remote Muse signer integration guide](INSTALL-MUSE-CLOUD.md). The repository contains handler code and integration interfaces, not a turnkey hosted backend or one-command deployment package.
+Follow [Remote API Mode](REMOTE-API-MODE.md). The repository contains handler code and integration interfaces, not a turnkey hosted backend or one-command deployment package.
 
 ## API surface
 
@@ -36,7 +36,7 @@ Every route requires a bearer token with at least 32 UTF-8 bytes. The handler co
 A serverless deployment must provide the adapter dependencies from the trusted runtime, not from an agent request:
 
 - getPassword({ walletName, network, purpose }) must retrieve the wallet-store master password from a server-side secret manager or equivalent protected credential source. The current wallet store uses one master password for the encrypted store; it is not a per-wallet password database.
-- confirm(...) remains an owner-controlled callback for local/write integrations. Cloud EVM writes are exposed through the two-step transaction-intent API: preparation never signs or broadcasts; the separate finalizer must be classified by Muse as Sensitive Write and invoke the same policy-bound execution safeguards.
+- confirm(...) remains an owner-controlled callback for local/write integrations. Remote EVM writes are exposed through the two-step transaction-intent API: preparation never signs or broadcasts; the separate execution finalizer must be protected by the host runtime's required approval mechanism and the backend's distinct execution capability credential.
 - The bearer token is a separate high-entropy integration credential. Store it in a cloud secret manager and configure the agent connector's credential store; never put it in prompts, query strings, source code, logs, or wallet records.
 - AGENT_WALLET_STORE must point to persistent storage. The current wallet-store implementation is file-backed and synchronous; a serverless deployment must not use an invocation's ephemeral /tmp directory as the wallet database.
 - For an AWS reference deployment, Lambda + API Gateway can run this handler, while an EFS access point supplies the persistent wallet-store path. Configure the EFS access point's POSIX identity and directory permissions to satisfy the wallet store's owner-only directory/file checks. Mount it consistently and set AGENT_WALLET_STORE to the mounted encrypted file path. Validate concurrent invocation and lock behavior in the target account before production use.
@@ -83,7 +83,7 @@ The cryptographic owner handler accepts only:
 - POST /v1/owner/transaction-intents/{intentId}/approve with an approvalProof.
 - POST /v1/owner/transaction-intents/{intentId}/decline with an approvalProof.
 
-For Muse, use the OpenAPI Sensitive Write finalizer described below rather than the generic conversation-reply handler. For platforms that deliver authenticated user messages directly, createConversationReplyHandler() accepts POST /v1/owner/conversation-replies. It receives the original provider event; it does not accept a plain ownerId, intentId, and reply object as proof of identity. Configure authenticateConversationReply on createTransactionIntentService() to verify the platform webhook signature or trusted session assertion, enforce event freshness and replay checks, resolve the authenticated platform actor to the configured wallet ownerId, and map the reply to the exact outstanding approval prompt and intent. The callback must return ownerId, intentId, reply, and eventId only after those checks pass. Store the intent-to-prompt mapping when the cloud agent sends the approval request, and require the incoming message to belong to that prompt or its authenticated conversation thread. Never infer owner identity from user-editable message fields.
+For other platforms that deliver authenticated user messages directly, createConversationReplyHandler() accepts POST /v1/owner/conversation-replies. It receives the original provider event; it does not accept a plain ownerId, intentId, and reply object as proof of identity. Configure authenticateConversationReply on createTransactionIntentService() to verify the platform webhook signature or trusted session assertion, enforce event freshness and replay checks, resolve the authenticated platform actor to the configured wallet ownerId, and map the reply to the exact outstanding approval prompt and intent. The callback must return ownerId, intentId, reply, and eventId only after those checks pass. Store the intent-to-prompt mapping when the cloud agent sends the approval request, and require the incoming message to belong to that prompt or its authenticated conversation thread. Never infer owner identity from user-editable message fields.
 
 The chat handler accepts only explicit replies: approve, approved, yes, ya, iya, setuju, ok, okay, oke, lanjut, lanjutkan, or decline, declined, reject, no, tidak, nggak, enggak, batal, cancel. A reply such as maybe, not sure, or yes-but-change-the-amount is ambiguous: the API returns 202, leaves the intent awaiting_approval, and does not sign or broadcast. Changed transaction details require a new intent and a fresh approval prompt. A verified decline changes the intent to declined, releases its reservation, and never invokes execute(). An affirmative reply records approvalMethod=authenticated_chat and then uses the same expiry, payload-hash, policy-revalidation, one-time transition, execution, and unknown-broadcast safeguards as a wallet-signature approval.
 
@@ -99,7 +99,7 @@ For serverless persistence, createDynamoDbIntentStore() accepts an AWS SDK v3 Dy
 
 
 
-### Muse Sensitive Write execution
+### Approval-gated remote execution
 
 The Muse flow is two-step and transaction-specific:
 
@@ -115,7 +115,7 @@ The intent-creation operation must be disclosed as a Write because it changes du
 4. Only after the finalizer endpoint is invoked does the service compare the entire approvedSummary to the stored summary and its commitment hash, verify the intent is still awaiting approval and unexpired, recheck the payload hash, revalidate the current wallet policy, claim the one-time spend reservation, sign and broadcast the immutable prepared payload. Changed recipient, amount, network, token, gas limit or fee summary is rejected. A new transaction requires a new intent and a new Sentinel approval.
 5. Deny must stop the finalizer tool invocation. No API execution occurs and no transaction is broadcast. The intent expires after its configured TTL; the reserved daily spend is bounded by the reservation expiry. When Muse polls the intent after expiry, the backend marks it expired and releases its reservation. An execution_unknown response must be reconciled on-chain before any retry.
 
-The finalizer records approvalMethod=muse_sentinel_sensitive_write. This records the execution path selected by the API; it is not a cryptographic Sentinel receipt. The trust boundary is that Muse invokes the operation only after its Sentinel HITL decision, as required by the Muse Sensitive Write classification. The bearer credential is an integration credential stored in Muse Secure Credentials Store and must never appear in agent prompts or tool results. Anyone who independently obtains that credential can call the API outside Muse, so keep it private, rotate it on suspicion of compromise, and keep the backend spending policy restrictive. The backend does not claim to validate a Sentinel-signed approval assertion because Muse's public connector documentation does not publish such an assertion contract.
+The finalizer may record an approval-method label selected by the integration path. That label is not a cryptographic host approval receipt. A platform integration must enforce its approval gate before calling the finalizer; the API does not independently verify a Muse Sentinel receipt. The bearer credential is an integration credential stored in Muse Secure Credentials Store and must never appear in agent prompts or tool results. Anyone who independently obtains that credential can call the API outside Muse, so keep it private, rotate it on suspicion of compromise, and keep the backend spending policy restrictive. The backend does not claim to validate a Sentinel-signed approval assertion because Muse's public connector documentation does not publish such an assertion contract.
 
 Muse's published guidelines support OpenAPI connector submissions and describe Sensitive Write as requiring a per-use Allow once or Deny choice, with no Always allow. The submission/review process classifies each tool; the OpenAPI operation description is a requested classification, not a guarantee that Muse has approved it. The platform's current tool annotation portal is documented as coming soon. Follow the current Connector Platform submission process and confirm the finalizer is actually classified Sensitive Write before enabling live-value use.
 
@@ -203,6 +203,7 @@ const service = createTransactionIntentService({
 exports.agent = createAgentTransactionHandler({
   service,
   bearerToken: await secretProvider.getAgentApiToken(),
+  executeBearerToken: await secretProvider.getExecuteCapabilityToken(),
   agentIdentity: 'muse-cloud-agent'
 });
 
@@ -217,9 +218,9 @@ EVM cloud transaction preparation supports only native-asset and ERC-20 transfer
 
 Any execution error without an explicit `broadcastAttempted: false` marker is treated as ambiguous. A transaction result that was returned by the executor but could not be persisted is also marked `execution_unknown`; reservations are not released in that case. Reconcile the chain before attempting recovery. A known pre-broadcast error may safely release a reservation.
 
-## Muse connector setup
+## Host connector integration
 
-Use openapi/muse-connector.yaml as the connector contract; it exposes only intent preparation, intent status and the final Sensitive Write operation. The signer backend must run outside the Muse workspace, keep the encrypted wallet and password-provider integration on its own persistent host, and construct createEvmIntentCallbacks() with an explicit allowedWallets list. Muse stores only the connector credential in Secure Credentials Store. The user does not sign the Ethereum transaction: the backend signs it with the agent wallet after the Sensitive Write request is allowed. Do not expose the EIP-191 owner-signature routes in the Muse-only service. The repository has no hosted endpoint or turnkey infrastructure deployment by default; configure and test the remote backend before connecting Muse.
+The legacy openapi/muse-connector.yaml is a reference contract only and must not be registered on the currently assessed Muse account. For a runtime that explicitly permits wallet execution, configure createEvmIntentCallbacks() with an explicit allowedWallets list, use distinct agent and execute credentials, and protect the finalizer with that runtime's supported approval mechanism. The repository has no hosted endpoint or turnkey infrastructure deployment by default; configure and test the remote backend before connecting an eligible runtime.
 
 ## Current limitations and next milestone
 
@@ -227,6 +228,6 @@ The repository does not yet ship an AWS SAM/CloudFormation deployment, automated
 
 ## Meta Muse connector boundary
 
-Meta Muse's published connector guidance distinguishes Read, Write, and Sensitive Write tools. Sensitive writes require a user approval on every use and offer Allow once or Deny; approval must cover the exact details shown. Muse's Sentinel presents its approval dialog directly in the Muse client and routes the user's decision back to Sentinel, rather than delivering an ordinary conversational reply to the connector webhook. See the [Muse Connector Guidelines](https://platform.muse.ai/docs) and [How We Built Safety Into Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse).
+Where a host platform supports a Sensitive Write classification, it may require per-use approval before invoking the execution tool. The host approval mechanism and the wallet backend's transaction policy are separate controls. A connector description alone does not prove that a platform has accepted or enabled the integration. See the [Muse Connector Guidelines](https://platform.muse.ai/docs) and [How We Built Safety Into Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse).
 
-Therefore, createConversationReplyHandler() is a generic integration point for platforms that provide signed user-message events or trusted session assertions; it is not a Meta Muse approval adapter. Do not wire a model-generated chat reply to this endpoint as a substitute for Muse's Sentinel permission. A Muse connector should expose the actual transaction execution as a Sensitive Write, present the exact network, wallet, asset, amount, recipient and maximum fee, and preserve the wallet service's payload and policy validation. The repository does not yet include the Muse-specific Sensitive Write connector/approval bridge, and the existing EIP-191 owner-signature route remains a separate approval mechanism.
+Therefore, createConversationReplyHandler() is a generic integration point for platforms that provide signed user-message events or trusted session assertions; it is not a Meta Muse approval adapter. Do not wire a model-generated chat reply to this endpoint as a substitute for Muse's Sentinel permission. A Muse connector should expose the actual transaction execution as a Sensitive Write, present the exact network, wallet, asset, amount, recipient and maximum fee, and preserve the wallet service's payload and policy validation. The repository does not implement a cryptographically verifiable Muse Sentinel receipt. The current Muse account has also reported that custom stored-balance wallet execution is excluded; do not treat this generic API as an available Muse integration.
