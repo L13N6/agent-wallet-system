@@ -133,7 +133,7 @@ test('broadcast requires a live unconsumed daily-spend reservation', async () =>
   });
   assert.ok(policy.reservationId);
   assert.equal(
-    guard.assertSpendReservationActive(policy.reservationId, {
+    guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
     }).active,
     true
@@ -144,7 +144,7 @@ test('broadcast requires a live unconsumed daily-spend reservation', async () =>
   reservation.expiresAt = Date.now() - 1;
   fs.writeFileSync(process.env.AGENT_WALLET_AUDIT_LOG, history.map((event) => JSON.stringify(event)).join('\n') + '\n', { mode: 0o600 });
   assert.throws(
-    () => guard.assertSpendReservationActive(policy.reservationId, {
+    () => guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'reservation-wallet', network: 'base', asset: 'ETH'
     }),
     /reservation expired/
@@ -162,7 +162,7 @@ test('spend reservation cannot be reused or applied to a different wallet', asyn
     to: '0x0000000000000000000000000000000000000007'
   });
   assert.throws(
-    () => guard.assertSpendReservationActive(policy.reservationId, {
+    () => guard.claimSpendReservationForBroadcast(policy.reservationId, {
       walletName: 'someone-else', network: 'base', asset: 'ETH'
     }),
     /wallet mismatch/
@@ -171,8 +171,8 @@ test('spend reservation cannot be reused or applied to a different wallet', asyn
     type: 'transfer.broadcast', walletName: 'reservation-owner', network: 'base',
     asset: 'ETH', amount: '0.1', reservationId: policy.reservationId, status: 'success'
   });
-  assert.throws(() => guard.assertSpendReservationActive(policy.reservationId), /already consumed/);
-  assert.deepEqual(guard.assertSpendReservationActive(null), {
+  assert.throws(() => guard.claimSpendReservationForBroadcast(policy.reservationId), /already consumed/);
+  assert.deepEqual(guard.claimSpendReservationForBroadcast(null), {
     active: false, reason: 'no-daily-limit-reservation'
   });
 });
