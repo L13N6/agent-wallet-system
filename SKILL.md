@@ -7,7 +7,7 @@ description: Custom workspace wallet skill for autonomous EVM, Solana, Sui, and 
 
 ## Install in the active workspace
 
-This is a custom skill. Keep the repository/skill and wallet data inside the active project workspace used by the agent runtime. Do not install it under a home-directory path.
+This is a custom skill. Keep the repository/skill and wallet data inside the active project workspace used by the agent runtime.
 
 ~~~bash
 npm ci
@@ -31,7 +31,7 @@ For cloud/headless runtimes, provide AGENT_WALLET_PASSWORD through the platform'
 
 Every wallet-changing action uses exactly one user decision: approve or decline.
 
-The agent presents the specific operation details and waits for the user's response. After approve, execute the exact presented operation. After decline, return without executing. Do not add spending limits, daily limits, recipient allowlists, router allowlists, extra confirmation phrases, or mode-specific prohibitions.
+The agent presents the specific operation details and waits for the user's response. After approve, execute the exact presented operation. After decline, return without executing. This approve/decline decision is the only action authorization gate.
 
 The local/Muse MCP tool schemas include an approvalDecision field for state-changing tools. Set it to approve only after the current user has explicitly replied approve; pass decline when they declined. The CLI uses the same words.
 
