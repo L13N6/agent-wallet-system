@@ -109,7 +109,7 @@ The Bankr-backed skill does not expose Bankr's raw private key or provide a self
 
 Source: https://github.com/L13N6/agent-wallet-system
 
-The repository includes its own encrypted keystore and chain libraries. Those modules are available for trusted local-agent environments and independent deployments, but their existence does not grant Muse permission to use their signers. Bankr is the provider integration for the Muse skill's wallet operations.
+The repository includes its own encrypted keystore and chain libraries. The Bankr provider is one integration path for Muse. The self-managed local-agent profile is a separate path that can be selected when its MCP tools and required runtime permissions are exposed.
 
 Before describing implementation details, inspect the current repository source and tests. Distinguish clearly between:
 
