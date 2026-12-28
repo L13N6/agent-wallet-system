@@ -111,18 +111,21 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   if (options.gasBudget !== undefined) tx.setGasBudget(BigInt(options.gasBudget));
   tx.transferObjects([tx.coin({ balance: rawAmount })], toAddress.toLowerCase());
   const simulation = await client.simulateTransaction({ transaction: tx, include: { effects: true, balanceChanges: true } });
-  if (simulation.$kind === 'FailedTransaction' || simulation.FailedTransaction) {
-    throw new Error(`Sui transaction simulation failed: ${simulation.FailedTransaction?.status?.error?.message || 'execution failed'}`);
-  }
-  const effects = simulation.Transaction?.effects;
-  if (effects?.status?.success === false) throw new Error(`Sui transaction simulation failed: ${effects.status.error || 'execution failed'}`);
+  const simulationFailed = Boolean(
+    simulation.$kind === 'FailedTransaction' ||
+    simulation.FailedTransaction ||
+    simulation.Transaction?.effects?.status?.success === false
+  );
+  const simulationWarning = simulationFailed
+    ? (simulation.FailedTransaction?.status?.error?.message || simulation.Transaction?.effects?.status?.error || 'Simulation reported a failure; the user may still approve execution.')
+    : null;
   const policyResult = await assertTransferAllowed({ walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), operation: 'transfer' });
-  const details = { network: config.network, from, to: toAddress.toLowerCase(), asset: 'SUI', amount, gasBudget: options.gasBudget ? String(options.gasBudget) : 'SDK-estimated' };
+  const details = { network: config.network, from, to: toAddress.toLowerCase(), asset: 'SUI', amount, gasBudget: options.gasBudget ? String(options.gasBudget) : 'SDK-estimated', simulationWarning };
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'SEND SUI', prompt: 'Review the simulated Sui transfer', details }) !== true) throw new Error('Transaction cancelled');
   } else {
     const { ask } = require('./wallet-store');
-    if (await ask('Type SEND SUI to broadcast this transaction: ') !== 'SEND SUI') throw new Error('Transaction cancelled');
+    if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
   }
   claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `sui-${config.network}`, asset: 'SUI' });
   const result = await client.signAndExecuteTransaction({ signer, transaction: tx, include: { effects: true, balanceChanges: true } });
