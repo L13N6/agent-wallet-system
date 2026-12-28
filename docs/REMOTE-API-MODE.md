@@ -109,6 +109,4 @@ The repository supplies reusable handlers and contracts, not a turnkey infrastru
 
 ## Muse compatibility
 
-The Muse account assessed for this project explicitly reported that custom stored-balance wallet execution is excluded, including calls routed through third-party REST APIs, MCP, Supabase, or remote signers. A per-use approval prompt does not override that restriction.
-
-Do not register the legacy `openapi/muse-connector.yaml` on this account. Revisit only after Muse explicitly confirms that the account is eligible for custom wallet execution or provides an approved wallet connector. The API is still reusable with any independent runtime that permits the operation.
+The Muse account assessed during the earlier project review reported that custom stored-balance wallet execution was excluded for that account at that time, including calls routed through third-party REST APIs, MCP, Supabase, or remote signers. This is a record of that account assessment, not a project-wide prohibition. Check the active account/runtime for currently exposed integration and approval capabilities before selecting a connection path. The API is reusable with any runtime that permits the operation.
