@@ -12,7 +12,6 @@ async function main() {
   const networkConfig = getNetworkConfig(network);
 
   const password = await ask('Wallet-store master password (hidden): ', true);
-  if (password.length < 12) throw new Error('Password must contain at least 12 characters');
   if (password !== await ask('Repeat wallet-store master password (hidden): ', true)) {
     throw new Error('Passwords do not match');
   }
