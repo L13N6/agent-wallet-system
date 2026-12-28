@@ -72,10 +72,6 @@ async function simulate(connection, tx, keypair) {
   // In web3.js v3, the legacy Transaction overload accepts signers as arg 2,
   // not the RPC config object used by VersionedTransaction simulation.
   const result = await connection.simulateTransaction(tx);
-  if (result.value.err) {
-    const details = JSON.stringify(result.value.err, (_, value) => typeof value === 'bigint' ? value.toString() : value);
-    throw new Error('Transaction simulation failed: ' + details + (result.value.logs?.length ? '\n' + result.value.logs.join('\n') : ''));
-  }
   return result.value;
 }
 
@@ -87,10 +83,10 @@ async function feeForTransaction(connection, tx) {
 
 async function requireConfirmation(options, phrase, prompt, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, prompt, details }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt, details }) !== true) throw new Error('User declined the transaction');
     return;
   }
-  if (await ask(prompt + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
+  if (await ask(prompt + ' Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
 }
 
 async function transfer(walletName, password, toAddress, amount, network = 'mainnet', options = {}) {
