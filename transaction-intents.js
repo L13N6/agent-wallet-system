@@ -79,10 +79,8 @@ function parseConversationDecision(reply) {
   const normalized = reply.toLowerCase().trim()
     .replace(/^[\s"'\x60.,!?;:]+|[\s"'\x60.,!?;:]+$/g, '')
     .replace(/\s+/g, ' ');
-  const approvals = new Set(['approve', 'approved', 'yes', 'ya', 'iya', 'setuju', 'ok', 'okay', 'oke', 'lanjut', 'lanjutkan']);
-  const declines = new Set(['decline', 'declined', 'reject', 'no', 'tidak', 'nggak', 'enggak', 'batal', 'cancel']);
-  if (approvals.has(normalized)) return 'approve';
-  if (declines.has(normalized)) return 'decline';
+  if (normalized === 'approve') return 'approve';
+  if (normalized === 'decline') return 'decline';
   return null;
 }
 
@@ -625,7 +623,7 @@ function createTransactionIntentService({
       return {
         ...publicIntent(intent),
         replyStatus: 'unclear',
-        message: 'No action taken. Reply exactly: approve, yes, ya, setuju — or decline, no, tidak, batal.'
+        message: 'No action taken. Reply exactly: approve or decline.'
       };
     }
 
