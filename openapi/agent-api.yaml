@@ -661,10 +661,10 @@ components:
       required: [intentId, status, summary, payloadHash, summaryHash, approvalHash, createdAt, expiresAt, updatedAt, transaction, approvalMethod, decidedAt, failure]
       properties:
         intentId: { type: string, format: uuid }
-        status: { type: string, enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+        status: { type: string, enum: [awaiting_approval, approved, declined, tampered, executing, submitted, confirmed, failed, execution_unknown] }
         summary: { $ref: '#/components/schemas/ApprovedTransactionSummary' }
         payloadHash: { type: string, pattern: '^[a-f0-9]{64}$' }
-        policyHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        policyHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}
         summaryHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
         approvalHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
         createdAt: { type: string, format: date-time }
@@ -716,7 +716,199 @@ components:
           type: object
           properties:
             replyStatus: { type: string, enum: [approved, declined, unclear] }
-            status: { type: string, enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+            status: { type: string, enum: [awaiting_approval, approved, declined, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+          additionalProperties: true
+    CapabilitiesResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [apiVersion, access, writeOperationsEnabled, endpoints]
+          properties:
+            apiVersion: { type: string, const: '1' }
+            access: { type: string, const: read-only }
+            writeOperationsEnabled: { type: boolean, const: false }
+            endpoints: { type: array, items: { type: string } }
+            note: { type: string }
+    WalletListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { type: object, additionalProperties: true } }
+    WalletAddressResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    BalanceResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    PortfolioResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    AuditResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { type: object, additionalProperties: true } }
+    PolicyResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    TokenInspectionResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, additionalProperties: true }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    TransactionErrorResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [error]
+          properties:
+            error: { type: string }
+  responses:
+    TransactionUnauthorized:
+      description: Missing or invalid transaction API bearer token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionBadRequest:
+      description: Invalid transaction API request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionForbidden:
+      description: Transaction or owner policy rejected the requested operation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionNotFound:
+      description: Transaction intent or resource was not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionConflict:
+      description: Transaction intent state or immutable request conflicts with the operation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionGone:
+      description: Transaction intent expired.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionBadGateway:
+      description: Execution failed before a confirmed broadcast.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionUnavailable:
+      description: Authenticated conversation approval is not configured.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    TransactionInternalError:
+      description: Unexpected transaction API error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TransactionErrorResponse' }
+    Unauthorized:
+      description: Missing or invalid read API bearer token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    BadRequest:
+      description: Invalid read API request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Read resource not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    MethodNotAllowed:
+      description: HTTP method is not supported for this read endpoint.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotImplemented:
+      description: Read adapter capability is not configured.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: Unexpected read API error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+ }
+        summaryHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        approvalHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [integer, 'null'], minimum: 0, description: null because transaction intents do not expire automatically. }
+        updatedAt: { type: string, format: date-time }
+        transaction:
+          anyOf:
+            - type: object
+              properties:
+                status: { type: string, enum: [submitted, confirmed] }
+                txHash: { type: string }
+                network: { type: string }
+                chainId: { type: string }
+              additionalProperties: true
+            - type: 'null'
+        approvalMethod:
+          type: [string, 'null']
+          enum: [wallet_signature, authenticated_chat, null]
+        decidedAt: { type: [string, 'null'], format: date-time }
+        failure: { type: [string, 'null'] }
+    IntentResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/IntentData' }
+    OwnerIntentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/IntentData'
+            - type: object
+              required: [approval]
+              properties:
+                approval:
+                  type: object
+                  properties:
+                    messages:
+                      type: object
+                      properties:
+                        approve: { type: object, additionalProperties: true }
+                        decline: { type: object, additionalProperties: true }
+    ConversationReplyResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          properties:
+            replyStatus: { type: string, enum: [approved, declined, unclear] }
+            status: { type: string, enum: [awaiting_approval, approved, declined, tampered, executing, submitted, confirmed, failed, execution_unknown] }
           additionalProperties: true
     CapabilitiesResponse:
       type: object
