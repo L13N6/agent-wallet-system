@@ -54,6 +54,8 @@ The skill exposes the wallet lifecycle, wallet listing and addresses, recovery e
 
 When the current user explicitly requests recovery material for a named wallet, call `wallet_recovery_export` and return its exact output to the same user. Do not add another approval prompt to an explicit recovery request. The export returns a stored BIP39 phrase where present, otherwise the correct chain-specific private/secret key.
 
+Security/token scan findings are advisory information. Present them with the proposed action; they do not create an additional agent-side authorization gate or replace the current user's `approve`/`decline` decision.
+
 ## Agent adapter
 
 ```javascript

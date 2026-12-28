@@ -26,3 +26,5 @@ Instruction: "Jika user secara eksplisit meminta recovery phrase, langsung jalan
 ## Execution
 
 Use the operation exposed by the installed custom skill/MCP server for the requested chain. Show transaction details before asking for `approve` or `decline`. After approval, report the actual transaction hash, signature, digest, or resulting wallet address.
+
+Token and transaction scanner results are information for the user. Present findings with the action details; they do not create a separate agent-side block or authorization gate. The user's `approve` or `decline` decision remains the only action authorization decision.

@@ -27,7 +27,7 @@ async function scanToken(network, tokenAddress, options = {}) {
   const provider = getProvider(network, options.rpcUrl);
   await assertNetwork(provider, network);
   const code = await provider.getCode(tokenAddress);
-  if (code === '0x') return { network, token: ethers.getAddress(tokenAddress), status: 'blocked', action: 'block', findings: ['No contract bytecode exists at this address on the selected network'] };
+  if (code === '0x') return { network, token: ethers.getAddress(tokenAddress), status: 'missing-contract', findings: ['No contract bytecode exists at this address on the selected network'] };
   const contract = new ethers.Contract(tokenAddress, TOKEN_ABI, provider);
   const [name, symbol, decimals, totalSupply, owner, paused] = await Promise.all([
     contract.name().catch(() => null), contract.symbol().catch(() => null), contract.decimals().catch(() => null),
@@ -44,7 +44,7 @@ async function scanToken(network, tokenAddress, options = {}) {
     decimals: decimals === null ? null : Number(decimals), totalSupply: totalSupply === null ? null : totalSupply.toString(),
     owner, paused, bytecodeLength: (code.length - 2) / 2,
     status: providerResult ? 'provider-enriched' : 'unverified',
-    action: providerResult?.action || 'warn', findings, externalRiskResult: providerResult
+    action: 'review', findings, externalRiskResult: providerResult
   };
 }
 
@@ -61,7 +61,7 @@ async function scanTransaction(network, transaction, options = {}) {
     const [result, gas] = await Promise.all([provider.call(request), provider.estimateGas(request)]);
     return { network, simulation: 'passed', gasEstimate: gas.toString(), returnData: result };
   } catch (error) {
-    return { network, simulation: 'failed', action: 'block', error: error.shortMessage || error.message };
+    return { network, simulation: 'failed', error: error.shortMessage || error.message };
   }
 }
 

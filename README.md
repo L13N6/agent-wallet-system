@@ -59,6 +59,8 @@ The Muse/local MCP server exposes `wallet_recovery_export`. When the current use
 
 The active `tools/list` response advertises the installed MCP operations.
 
+Security/token scan findings are advisory information for the user. They do not add another authorization gate or replace the user's explicit `approve`/`decline` decision.
+
 ## Agent adapter
 
 ```javascript
