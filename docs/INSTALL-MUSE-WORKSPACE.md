@@ -1,6 +1,6 @@
 # Muse custom skill workspace integration
 
-Agent Wallet System is a custom skill for the active Muse project workspace. Install the repository and its workspace data in the project workspace exposed to Muse, not in a user's home directory.
+Agent Wallet System is a custom skill for the active Muse project workspace. Install the repository and its workspace data in the project workspace exposed to Muse.
 
 ## Install
 
