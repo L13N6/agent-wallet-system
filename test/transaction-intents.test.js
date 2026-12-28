@@ -620,17 +620,18 @@ test('Sentinel Sensitive Write rejects a tampered stored summary even when calle
   assert.equal(events.some(([name]) => name === 'execute'), false);
 });
 
-test('expired intent becomes terminal and releases its reservation when agent checks status', async () => {
+test('a prepared intent remains available until the user approves or declines', async () => {
   let now = 1_800_000_000_000;
   const { service, store, events } = fixture({ clock: () => now });
   const intent = await service.createIntent({
     agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000028'
   });
-  now += 5 * 60_000 + 1;
+  now += 365 * 24 * 60 * 60_000;
   const status = await service.getForAgent(AGENT, intent.intentId);
-  assert.equal(status.status, 'expired');
-  assert.equal((await store.get(intent.intentId)).status, 'expired');
-  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'expired'));
+  assert.equal(status.status, 'awaiting_approval');
+  assert.equal(status.expiresAt, null);
+  assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
+  assert.equal(events.some(([name, reason]) => name === 'release' && reason === 'expired'), false);
 });
 
 
