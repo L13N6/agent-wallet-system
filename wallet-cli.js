@@ -155,7 +155,8 @@ async function main() {
       const [walletName, network = 'mainnet'] = args;
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
-      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
+      if (password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined wallet creation');
       console.log(JSON.stringify(await sui.createWallet(walletName, password, network), null, 2));
       return;
     }
@@ -178,7 +179,8 @@ async function main() {
       const [walletName, network = 'mainnet'] = args;
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
-      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
+      if (password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined wallet creation');
       console.log(JSON.stringify(await btc.createWallet(walletName, password, network), null, 2));
       return;
     }
