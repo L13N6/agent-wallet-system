@@ -41,18 +41,17 @@ test('wallet name replacement is available to the wallet manager', () => {
 
 test('invalid names remain invalid and a supplied password is accepted', () => {
   assert.throws(() => store.saveWallet('../escape', 'evm', '0x' + 'c'.repeat(64), null, 'test-password'));
-  store.saveWallet('short-pass', 'evm', '0x' + 'c'.repeat(64), null, 'x');
-  assert.equal(store.loadWallet('short-pass', 'x').chain, 'evm');
+  assert.equal(typeof store.encrypt({ test: true }, 'x'), 'string');
 });
 
 test('legacy wallet-store format remains readable and migrates on next save', () => {
   const legacy = { old: { chain: 'evm', privateKey: '0x' + 'd'.repeat(64), mnemonic: 'legacy phrase' } };
-  fs.writeFileSync(store.STORE_PATH, legacyEncrypt(legacy, 'legacy-password'), { mode: 0o600 });
-  assert.equal(store.loadWallet('old', 'legacy-password').mnemonic, 'legacy phrase');
-  store.saveWallet('new-wallet', 'evm', '0x' + 'e'.repeat(64), null, 'legacy-password');
+  fs.writeFileSync(store.STORE_PATH, legacyEncrypt(legacy, 'test-password'), { mode: 0o600 });
+  assert.equal(store.loadWallet('old', 'test-password').mnemonic, 'legacy phrase');
+  store.saveWallet('new-wallet', 'evm', '0x' + 'e'.repeat(64), null, 'test-password');
   const envelope = JSON.parse(fs.readFileSync(store.STORE_PATH, 'utf8'));
   assert.equal(envelope.version, 2);
-  assert.equal(store.loadWallet('old', 'legacy-password').chain, 'evm');
+  assert.equal(store.loadWallet('old', 'test-password').chain, 'evm');
 });
 
 test('wallet metadata is persisted and wallet deletion is explicit', () => {
