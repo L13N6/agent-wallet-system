@@ -9,7 +9,7 @@ function fixture() {
     wallets: {
       async list() { return structuredClone(state.wallets); },
       async create(name, chain, network) { state.calls.push(['create', name]); state.wallets.push({ name, chain, network }); return {}; },
-      async getAddress(name) { return { walletName: name, chain: 'evm', address: '0x1111111111111111111111111111111111111111' }; }
+      async getAddress(name) { return { walletName: name, chain: 'evm', address: '0x1111111111111111111111111111111111111111' }; },
       async exportRecovery(name) { state.calls.push(['recovery', name]); return { walletName: name, chain: 'evm', materialType: 'bip39-mnemonic', recoveryMaterial: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' }; }
     },
     portfolio: { async getWallet() { return { reports: [{ address: '0x1111111111111111111111111111111111111111', network: 'ethereum-sepolia', chainId: '11155111', assets: [{ type: 'native', symbol: 'ETH', balance: '0.5', decimals: 18 }] }] }; } },

@@ -105,7 +105,7 @@ test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 
 test('owner recovery export returns a stored BIP39 phrase without changing the encrypted wallet', () => {
-  const password = 'recovery-export-test-password';
+  const password = 'legacy-password';
   store.saveWallet('recovery-evm-phrase', 'evm', '0x' + 'a'.repeat(64), 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu', password);
   const before = fs.readFileSync(store.STORE_PATH, 'utf8');
   const result = walletManager.exportRecoveryMaterial('recovery-evm-phrase', password);
@@ -118,7 +118,7 @@ test('owner recovery export returns a stored BIP39 phrase without changing the e
 });
 
 test('owner recovery export falls back to correct chain-specific key formats when no phrase is stored', () => {
-  const password = 'recovery-export-test-password';
+  const password = 'legacy-password';
   store.saveWallet('recovery-evm-key', 'evm', '0x' + 'b'.repeat(64), null, password);
   const evm = walletManager.exportRecoveryMaterial('recovery-evm-key', password);
   assert.equal(evm.materialType, 'evm-private-key-hex');
@@ -141,7 +141,7 @@ test('owner recovery export falls back to correct chain-specific key formats whe
 });
 
 test('Bitcoin recovery export prefers its stored BIP39 phrase over the derived private key', () => {
-  const password = 'recovery-export-test-password';
+  const password = 'legacy-password';
   store.saveWallet('recovery-bitcoin-phrase', 'bitcoin', 'c'.repeat(64), 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu', password, {
     network: 'testnet',
     derivationPath: "m/84'/1'/0'/0/0"
