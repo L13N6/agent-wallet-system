@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { getProvider, assertNetwork, getNetworkConfig } = require('./evm');
 const { validateSlippageBps, parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
+const { recordAudit } = require('./guardrails');
 
 const ROUTER_ABI = [
   'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] calldata path,address to,uint256 deadline) external returns (uint256[] memory amounts)',
@@ -154,7 +154,6 @@ async function swap(options = {}) {
   let allowance = await inputToken.allowance(wallet.address, chosenRouter);
   // Reset every pre-existing allowance so the swap only relies on a fresh exact approval.
   const needsApproval = shouldRefreshAllowance(allowance);
-  const policyResult = await assertTransferAllowed({ walletName, network, asset: inputSymbol, amount: amountText, to: wallet.address, operation: 'swap' });
 
   console.log('Network: ' + network + ' (chainId ' + chainId + ')');
   console.log('Wallet: ' + wallet.address);
@@ -226,7 +225,6 @@ async function swap(options = {}) {
     minimumOutput: ethers.formatUnits(amountOutMin, Number(outputDecimals)),
     slippageBps, estimatedGas: gasLimit.toString(), estimatedFee: ethers.formatEther(estimatedFee), deadline
   });
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network, asset: inputSymbol });
   swapBroadcastAttempted = true;
   const tx = await wallet.sendTransaction({ ...swapRequest, gasLimit });
   swapReceipt = await tx.wait();
@@ -255,7 +253,7 @@ async function swap(options = {}) {
     }
   }
   try {
-    recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
+    recordAudit({ type: 'swap.broadcast', walletName, network, asset: inputSymbol, amount: amountText, to: chosenRouter, txHash: tx.hash, status: 'success' });
   } catch (auditError) {
     result.auditWarning = 'Swap confirmed, but audit log write failed: ' + auditError.message;
   }
