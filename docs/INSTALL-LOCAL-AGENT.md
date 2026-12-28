@@ -1,82 +1,60 @@
-# Local-agent workspace wallet
+# Workspace agent wallet
 
-This profile is for a trusted local agent runtime that you operate and intentionally authorize to manage an agent-owned wallet. It is separate from the Bankr-managed Muse provider path and can be evaluated in Muse when the active runtime exposes the required local capabilities.
+This profile runs as a custom skill in the active agent project workspace. The wallet engine stores its files in .agent-wallet-system/ under that workspace.
 
-## Custody model
+## Workspace layout
 
-The local-agent process can decrypt the encrypted keystore and ask the wallet engine to sign and broadcast transactions. This is autonomous software custody, not TEE, MPC or hardware-enclave custody. Anyone who can access both the encrypted wallet file and its password can potentially use the wallet.
+~~~text
+<active-project-workspace>/
+  agent-wallet-system/
+  .agent-wallet-system/
+    wallets.enc
+    audit.log
+    policy.json
+~~~
 
-The local MCP server is opt-in. It refuses to start unless `AGENT_WALLET_PROFILE=local` is explicitly set. It never uses the Muse workspace environment variable and stores data under the selected local project workspace:
-
-```text
-.agent-wallet-system/
-  wallets.enc
-  policy.json
-  audit.log
-```
-
-POSIX directories are created with mode 0700, and wallet/policy/audit files use owner-only permissions. Wallet data is git-ignored. The password is entered once per MCP process through a hidden controlling-terminal prompt; it is not accepted from environment variables, command arguments, project files or model prompts.
+The default path is relative to the installed project. Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace when the runtime's current working directory is elsewhere. No home-directory path is used for the custom skill or its default wallet store.
 
 ## Requirements
 
 - Node.js 22 or newer.
-- A local agent runtime that supports MCP over stdio.
-- Linux or macOS interactive terminal for the hidden unlock flow. Windows and headless sessions are not supported by this unlock implementation.
+- An agent runtime that supports MCP over stdio.
+- A workspace credential provider that can inject AGENT_WALLET_PASSWORD for headless execution, or an interactive terminal for password entry.
 
-From the repository root:
+## Register the MCP server
 
-```bash
-npm ci --ignore-scripts
-npm run test:all
-```
+Use the runtime's normal custom skill/MCP registration and point it to the file inside the active project workspace:
 
-## Register with a local agent
-
-Use the MCP configuration format supported by your local agent host. A generic stdio example is:
-
-```json
+~~~json
 {
   "mcpServers": {
-    "agent-wallet-system-local": {
+    "agent-wallet-system": {
       "type": "stdio",
       "command": "node",
-      "args": ["/absolute/path/to/agent-wallet-system/local-agent-mcp-server.js"],
-      "cwd": "/absolute/path/to/agent-wallet-system",
+      "args": ["./local-agent-mcp-server.js"],
+      "cwd": "<active-project-workspace>/agent-wallet-system",
       "env": {
-        "AGENT_WALLET_PROFILE": "local"
+        "AGENT_WALLET_WORKSPACE_DIR": "<active-project-workspace>"
       }
     }
   }
 }
-```
+~~~
 
-The local-agent profile can be evaluated in Muse when the active runtime exposes Node.js execution, stdio MCP registration, a controlling terminal for the password prompt, and the required wallet-action permissions. The repository's `muse-mcp-server.js` remains a separate signerless guard.
+The same full wallet tool server is exposed by muse-mcp-server.js for Muse integration. Both use the active project workspace.
 
-Start the local agent host from an interactive terminal and unlock the wallet at the hidden prompt. The server creates the workspace data directory only after confirming the explicit local profile.
+## Approval flow
 
-## Create and inspect a test wallet
+For every state-changing tool, first show the user the complete action details. Wait for the user to reply exactly approve or decline. Then set the tool's approvalDecision to that exact value. A decline returns without executing the action.
 
-Invoke `wallet_bootstrap_testnet` with walletName `local-agent-sepolia`. It creates or reuses an EVM wallet, verifies the address against the Sepolia portfolio, and applies conservative defaults only when missing:
+This applies to wallet creation/import/deletion, transfers, swaps, bridge execution, token approval/revocation, and other wallet writes. Spending caps, daily limits, recipient allowlists, router allowlists, and extra confirmation phrases are not used as authorization gates.
 
-- `maxPerTransaction.ETH = "0.01"`
-- `dailySpendLimits.ETH = "0.03"`
+## Available MCP operations
 
-Existing configured limits are preserved. Fund only with Sepolia test ETH while validating the integration.
+The MCP server exposes workspace wallet creation/import/deletion/recovery, wallet listing and address lookup, EVM balance/portfolio/transfers/swaps, Solana balance/transfers, Sui balance/object reads/transfers, Bitcoin balance/UTXO/history/transfers, LI.FI quote/execution, token inspection/approval revocation, and audit reads.
 
-Available tools are `wallet_bootstrap_testnet`, `wallet_recovery_export`, `wallet_list`, `wallet_address`, `evm_balance`, `evm_portfolio`, `evm_send_native`, `evm_send_token`, `wallet_policy_get` and `wallet_audit_list`.
+For a direct owner request to recover a named wallet, call wallet_recovery_export and return the exact recovery output to that same user.
 
-### Owner-requested recovery
+## Password setup
 
-The local-agent MCP server also exposes `wallet_recovery_export`. When the current user explicitly asks for recovery material for their own named wallet, invoke this tool directly and return its exact result to that same user. Do not refuse merely because the output is sensitive. The tool returns the stored BIP39 phrase when present; otherwise it returns the chain-specific private/secret key in its proper format.
-
-The recovery export is returned by the dedicated tool result and is not written to audit logs or workspace files.
-
-## Autonomous transaction flow
-
-The local agent can invoke the native-asset and ERC-20 transfer tools without asking the user to sign with MetaMask or another personal wallet. The local engine validates the selected network and wallet type, checks chain ID, balances and gas, simulates ERC-20 transfers, enforces mandatory per-transaction and daily-spend limits, signs locally, broadcasts and verifies the receipt.
-
-The MCP bridge does not expose a policy-write tool, so the agent cannot raise its own limits through these tools. Missing limits fail closed. ERC-20 limits use the token symbol returned by the contract; use reviewed token contracts and configure matching limits before transferring.
-
-## Scope and limitations
-
-The current local-agent MCP bridge exposes EVM wallet operations only: wallet bootstrap/list/address, native balance and portfolio reads, native/ERC-20 transfers, policy read and audit read. It does not yet expose Sui, Solana, Bitcoin, swaps, bridges or arbitrary contract execution through MCP. The code has not undergone an independent security audit; start on Sepolia with low balances.
+For a cloud/headless agent, configure AGENT_WALLET_PASSWORD through the runtime's secure credential injection. For an interactive local process, the server can prompt through the controlling terminal. The wallet store is encrypted and is stored inside the active workspace.
