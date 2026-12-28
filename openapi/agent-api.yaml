@@ -226,7 +226,7 @@ paths:
 
   /v1/transaction-intents/{intentId}/execute:
     post:
-      operationId: executeSensitiveEvmTransfer
+      operationId: executeEvmTransfer
       security:
         - ExecuteBearerAuth: []
       summary: Execute a prepared EVM transfer after user approval
@@ -249,8 +249,6 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
               oneOf:
                 - type: object
                   additionalProperties: false
@@ -271,33 +269,6 @@ paths:
                       type: string
                       const: decline
                     approvalEventId:
-                      type: string
-              x-approval-note: Only the user's exact approve or decline reply authorizes this action.
-              
-                    operation:
-                      type: string
-                      enum: [evm.transferNative, evm.transferToken]
-                    walletName:
-                      type: string
-                    network:
-                      type: string
-                    chainId:
-                      type: string
-                    from:
-                      type: string
-                    to:
-                      type: string
-                    asset:
-                      type: string
-                    amount:
-                      type: string
-                    estimatedMaximumFee:
-                      type: string
-                    gasLimit:
-                      type: string
-                    tokenAddress:
-                      type: string
-                    tokenSymbol:
                       type: string
       responses:
         '200':
