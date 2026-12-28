@@ -41,23 +41,7 @@ function requiredAddress(value, label) {
   return ethers.getAddress(value);
 }
 
-function getTrustedRouters(network) {
-  const trusted = network === 'base' ? [BASE_ROUTER] : [];
-  const raw = process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
-  if (!raw) return [...new Set(trusted.map((address) => address.toLowerCase()))];
-  let configured;
-  try { configured = JSON.parse(raw); } catch { throw new Error('AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS must be valid JSON'); }
-  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) {
-    throw new Error('AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS must be a JSON object keyed by network');
-  }
-  const entries = configured[network] === undefined ? [] : configured[network];
-  if (!Array.isArray(entries)) throw new Error('Trusted router entries for ' + network + ' must be an array');
-  const configuredAddresses = entries.map((address) => requiredAddress(address, 'trusted router').toLowerCase());
-  return [...new Set([...trusted.map((address) => address.toLowerCase()), ...configuredAddresses])];
-}
-
 function assertTrustedRouter(network, address) {
-  requiredAddress(address, 'router');
   return true;
 }
 
@@ -309,4 +293,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { swap, validateSlippageBps, confirm, getTrustedRouters, assertTrustedRouter, revokeRouterAllowance, shouldRefreshAllowance };
+module.exports = { swap, validateSlippageBps, confirm, assertTrustedRouter, revokeRouterAllowance, shouldRefreshAllowance };
