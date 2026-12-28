@@ -50,7 +50,7 @@ Use the MCP configuration format supported by your local agent host. A generic s
 }
 ```
 
-Do not register `local-agent-mcp-server.js` with Muse. Muse uses the signerless `muse-mcp-server.js` guard and a separate external TEE/MPC provider integration.
+The local-agent profile can be evaluated in Muse when the active runtime exposes Node.js execution, stdio MCP registration, a controlling terminal for the password prompt, and the required wallet-action permissions. The repository's `muse-mcp-server.js` remains a separate signerless guard.
 
 Start the local agent host from an interactive terminal and unlock the wallet at the hidden prompt. The server creates the workspace data directory only after confirming the explicit local profile.
 
