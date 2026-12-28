@@ -245,7 +245,7 @@ components:
           type: string
         asset:
           type: string
-          description: Native symbol or lower-case ERC-20 contract address used by wallet policy.
+          description: Native symbol or lower-case ERC-20 contract address used to identify the transferred asset.
         amount:
           type: string
         estimatedMaximumFee:
@@ -268,7 +268,7 @@ components:
               format: uuid
             status:
               type: string
-              enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown]
+              enum: [awaiting_approval, approved, declined, tampered, executing, submitted, confirmed, failed, execution_unknown]
             summary:
               $ref: '#/components/schemas/ApprovedTransactionSummary'
             payloadHash:
@@ -278,12 +278,12 @@ components:
             approvalHash:
               type: string
             policyHash:
-              type: string
+              type: [string, 'null']
             createdAt:
               type: string
               format: date-time
             expiresAt:
-              type: integer
+              type: [integer, 'null']
             updatedAt:
               type: string
               format: date-time
