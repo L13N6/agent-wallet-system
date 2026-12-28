@@ -11,17 +11,16 @@ test('parses exact token units without floating point', () => {
 });
 
 test('rejects invalid, zero, negative, and over-precision amounts', () => {
-  for (const value of ['0', '-1', '+1', '1e-8', '01', '1.']) {
-    assert.throws(() => parseUnitsExact(value, 18));
-  }
+  for (const value of ['0', '-1', '+1', '1e-8', '01', '1.']) assert.throws(() => parseUnitsExact(value, 18));
   assert.throws(() => parseUnitsExact('0.0000001', 6));
   assert.throws(() => parseUnitsExact(1, 18));
 });
 
-test('slippage is bounded and defaults to 1%', () => {
+test('slippage accepts the full 0-100% numeric range', () => {
   assert.equal(validateSlippageBps(undefined), 100);
+  assert.equal(validateSlippageBps(0), 0);
   assert.equal(validateSlippageBps(50), 50);
-  assert.throws(() => validateSlippageBps(0));
-  assert.throws(() => validateSlippageBps(1001));
+  assert.equal(validateSlippageBps(10000), 10000);
+  assert.throws(() => validateSlippageBps(10001));
   assert.throws(() => validateSlippageBps(1.5));
 });
