@@ -15,7 +15,7 @@ const approvalDecision = { type: 'string', enum: ['approve', 'decline'], descrip
 const approval = { approvalDecision };
 const address = { type: 'string', minLength: 1, maxLength: 128 };
 const evmAddress = { type: 'string', minLength: 42, maxLength: 42, pattern: '^0x[a-fA-F0-9]{40}$' };
-const amount = { type: 'string', pattern: '^(0|[1-9][0-9]*)(\\.[0-9]{1,36})?$' };
+const amount = { type: 'string', pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,36})?$' };
 const readonly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const stateful = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 const tools = [
@@ -107,7 +107,7 @@ function validEvmNetwork(value) {
   return value;
 }
 function validAmount(value) {
-  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)(\\.[0-9]{1,36})?$/.test(value) || /^0(?:\\.0+)?$/.test(value)) {
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]{1,36})?$/.test(value) || /^0(?:\.0+)?$/.test(value)) {
     throw new Error('Amount must be a positive decimal string');
   }
   return value;
@@ -229,14 +229,14 @@ function promptLocalAgentPassword() {
       try { input.setRawMode(false); } catch (_) {}
       input.removeListener('data', onData);
       input.destroy();
-      process.stderr.write('\\n');
+      process.stderr.write('\n');
       if (error) reject(error); else resolve(password);
     };
     const onData = (chunk) => {
       for (const ch of chunk) {
-        if (ch === '\\u0003') return finish(new Error('Wallet unlock cancelled'));
-        if (ch === '\\r' || ch === '\\n') return finish();
-        if (ch === '\\u007f' || ch === '\\b') password = password.slice(0, -1);
+        if (ch === '\u0003') return finish(new Error('Wallet unlock cancelled'));
+        if (ch === '\r' || ch === '\n') return finish();
+        if (ch === '\u007f' || ch === '\b') password = password.slice(0, -1);
         else if (ch >= ' ' || ch.charCodeAt(0) >= 0x80) password += ch;
       }
     };
@@ -265,16 +265,16 @@ async function main() {
     input += chunk;
     if (input.length > 1048576) { process.exitCode = 1; process.stdin.pause(); console.error('MCP input exceeds 1 MiB'); return; }
     let end;
-    while ((end = input.indexOf('\\n')) >= 0) {
+    while ((end = input.indexOf('\n')) >= 0) {
       const line = input.slice(0, end).trim();
       input = input.slice(end + 1);
       if (!line) continue;
       queue = queue.then(async () => {
         let request;
         try { request = JSON.parse(line); }
-        catch (_) { process.stdout.write('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}\\n'); return; }
+        catch (_) { process.stdout.write('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}\n'); return; }
         const response = await server.handle(request);
-        if (response) process.stdout.write(JSON.stringify(response) + '\\n');
+        if (response) process.stdout.write(JSON.stringify(response) + '\n');
       }).catch((error) => console.error(error.message));
     }
   });
