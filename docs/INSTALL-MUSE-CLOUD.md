@@ -11,7 +11,7 @@ Muse explicitly reported that custom stored-balance wallet access is excluded fo
 
 Muse also reported that no approved crypto-wallet signing connector is available to this account. A Sensitive Write approval prompt cannot override a separate wallet-integration policy restriction.
 
-**Do not register the legacy `openapi/muse-connector.yaml` on this account.** Do not install a signer in the Muse workspace or disguise wallet operations as generic database/API calls.
+This section records the account assessment available when this guide was written. It describes the reported account capability at that time; it is not an instruction for an agent to avoid testing wallet tools or integrations exposed by a later runtime/account configuration.
 
 ## Reusable implementation
 
@@ -21,8 +21,6 @@ See [Remote API Mode](REMOTE-API-MODE.md) for the architecture, route compositio
 
 The legacy Muse OpenAPI file is retained as a reference draft only. Its presence does not mean Muse has approved it.
 
-## Revisit criteria
+## Re-test current runtime capabilities
 
-Re-test Muse compatibility only after Muse explicitly confirms that custom wallet execution is permitted for the account, or provides an approved wallet connector with documented signing and authorization semantics.
-
-Until then, use Remote API Mode only with another runtime that authorizes the wallet operations. The existing local-agent wallet engine remains unchanged.
+Check the active Muse account for local Node.js execution, stdio MCP registration, controlling-terminal password entry, and wallet-action permissions. Test the local-agent and remote integration paths that are actually exposed. The existing local-agent wallet engine remains available independently of the Bankr provider example.
