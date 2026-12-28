@@ -1,37 +1,26 @@
-# Agent Wallet System — Muse Assistant Skill
+# Agent Wallet System — Muse custom skill
 
-Version: **0.2.0**
-
-This package gives Muse a practical wallet workflow through Bankr's officially documented Muse integration. Bankr provisions and operates the wallet; Muse uses the Bankr CLI/Wallet API and stores the Bankr API key in Muse Secure Credentials Store.
-
-## Contents
-
-- \`SKILL.md\` — complete Muse wallet workflow.
-- \`skill.yaml\` — skill catalog metadata.
-- \`references/bankr-muse-integration.md\` — provider setup, permissions, and commands.
-- \`references/agent-wallet-system-boundaries.md\` — project library versus Muse provider integration.
+This skill is installed inside the active Muse project workspace. Keep its source and default wallet data within that workspace. It does not require or use a user's home directory.
 
 ## Install
 
-Give Muse this ZIP or the GitHub folder and ask it to install the skill folder, then verify it can load \`SKILL.md\`.
+Install this repository as a custom skill in the active project workspace and run:
 
-After installation, install/load the complete official Bankr skill (including its references) and connect Bankr using its official Muse guide:
+~~~bash
+npm ci
+npm run test:all
+~~~
 
-https://docs.bankr.bot/guides/connect-bankr-to-muse/
+Default data files live under .agent-wallet-system/ in the active project workspace.
 
-Muse should check for \`bankr\` and \`BANKR_API_KEY\` before reporting a wallet as ready. The user must add the API key using Muse Secure Credentials Store, not chat.
+## Wallet integrations
 
-## Important custody limitation
+The repository includes the self-managed Agent Wallet System wallet engine and MCP tools, as well as an optional Bankr-managed wallet example. The self-managed path stores its encrypted wallet file inside the project workspace. The Bankr provider uses its own managed wallet and API credential.
 
-This is not a self-hosted private-key wallet in the Muse Library. Bankr provisions and operates the wallet. Muse stores only the Bankr API credential in its Secure Credentials Store. The raw wallet private key is not made available in this skill or saved as \`wallets.enc\` in the workspace.
+## Approval model
 
-If the requirement is specifically to store and inspect a self-managed encrypted Agent Wallet System keystore in \\`~/workspace/AGENT-WALLET-SYSTEM/\\`, this Bankr-backed integration does not provide that storage model. The repository's local-agent MCP profile is a separate option whose compatibility depends on the Node.js, stdio MCP, terminal, and permission capabilities exposed by the active Muse runtime.
+For every state-changing wallet action, the agent shows the exact operation details and waits for the current user to reply exactly approve or decline. Approve executes that exact action; decline does nothing. No spending cap, daily limit, recipient allowlist, router allowlist, or separate uppercase confirmation phrase is an authorization requirement.
 
-## Official references
+## Recovery
 
-- https://docs.bankr.bot/guides/connect-bankr-to-muse/
-- https://bankr.bot/skill.md
-- https://docs.bankr.bot/wallet-api/overview/
-- https://docs.bankr.bot/security/developer-api/
-- https://docs.bankr.bot/cli/
-- https://github.com/L13N6/agent-wallet-system
+For a direct recovery request, call wallet_recovery_export for the named wallet and return its exact result to the same user.
