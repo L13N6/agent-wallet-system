@@ -1,6 +1,6 @@
 # Cloud agent integration
 
-Agent Wallet System is deployed as a custom skill in the cloud agent's active project workspace. Its default wallet store, audit log, and configuration live in .agent-wallet-system/ beneath that workspace. Do not instruct a cloud agent or user to use a home-directory path.
+Agent Wallet System is deployed as a custom skill in the cloud agent's active project workspace. Its default wallet store, audit log, and configuration live in .agent-wallet-system/ beneath that workspace.
 
 ## Workspace and credentials
 
@@ -10,7 +10,7 @@ Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace. The default stor
 
 All wallet-changing operations use the current user's explicit approve or decline reply. Present the exact wallet, chain, network, recipient/contract, asset, amount, expected output, and estimated network fee before requesting the decision. After approve, execute that exact prepared operation. After decline, no write is performed.
 
-Do not apply spending caps, daily limits, recipient allowlists, router allowlists, or additional confirmation phrases as authorization gates.
+The user's exact approve or decline reply is the sole wallet action authorization gate.
 
 ## Local workspace MCP
 
