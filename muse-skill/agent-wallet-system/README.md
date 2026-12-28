@@ -1,6 +1,6 @@
 # Agent Wallet System — Muse custom skill
 
-This skill is installed inside the active Muse project workspace. Keep its source and default wallet data within that workspace. It does not require or use a user's home directory.
+This skill is installed inside the active Muse project workspace. Keep its source and default wallet data within that workspace.
 
 ## Install
 
