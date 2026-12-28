@@ -4,7 +4,7 @@
 
 Remote API Mode exposes Agent Wallet System to an agent runtime over HTTPS. The remote service owns the encrypted wallet store, while the agent submits transaction requests and receives transaction summaries and results.
 
-The cloud agent's skill and related working files remain in its active project workspace. The remote service stores its wallet files in the workspace or mounted project data directory selected for that deployment. Do not use a home-directory path for the custom skill or tell a cloud agent to use one.
+The cloud agent's skill and related working files remain in its active project workspace. The remote service stores its wallet files in the workspace or mounted project data directory selected for that deployment.
 
 ## Components
 
@@ -24,7 +24,7 @@ The API does not apply spending caps, daily caps, recipient allowlists, or walle
 
 Keep the installed custom skill in the agent's active project workspace. The default encrypted wallet store path is .agent-wallet-system/wallets.enc beneath the project. Set AGENT_WALLET_WORKSPACE_DIR or AGENT_WALLET_STORE to a directory within the deployment's project workspace or mounted project data directory.
 
-For cloud/headless operation, retrieve the wallet-store password from the deployment's credential provider and inject it into the wallet process. The credential must remain in runtime credential storage and must not be written to the skill source.
+For cloud/headless operation, retrieve the wallet-store password from the deployment's credential provider and inject it into the wallet process from runtime credential storage.
 
 ## Current implementation scope
 
