@@ -71,16 +71,11 @@ Before every write, verify network, recipient, token/asset, exact amount, and av
 
 This Bankr-backed integration does **not** save the raw wallet private key or Agent Wallet System \`wallets.enc\` file in \`~/workspace/AGENT-WALLET-SYSTEM/\`. The wallet is provisioned and operated by Bankr. Muse Secure Credentials Store holds the Bankr API key; that API key is not the wallet private key.
 
-Muse Library may contain this skill, public wallet addresses, and non-secret project files. Do not claim the private key is stored, visible, or exportable there. If the user requires a self-managed encrypted keystore in the workspace, that is a different custody model and is not enabled by this Muse integration.
+Muse Library may contain this skill, public wallet addresses, and non-secret project files. A self-managed encrypted keystore is a different custody model and uses the repository's local-agent profile rather than the Bankr provider path.
 
-## What is not the Muse integration
+## Other Agent Wallet System integration paths
 
-- Do not install \`local-agent-mcp-server.js\` or run the Agent Wallet System private-key signer in Muse.
-- Do not use \`openapi/muse-connector.yaml\` as a workaround. It describes the legacy remote transaction-intent software signer and is not the provider integration used by this skill.
-- Do not disguise a local or remote stored-balance signer under another name to evade Muse's integration policy.
-
-The legacy remote software-signer implementation remains documented separately for independent deployments. It is not TEE/MPC custody and is not the supported Bankr-backed Muse skill path.
-
+The repository also provides a self-managed local-agent MCP profile and a remote transaction-intent API. The local profile requires Node.js, stdio MCP, a controlling terminal for password entry, and the relevant wallet-action permissions. Check those capabilities in the active Muse runtime and test the integration directly. The remote API is a separate software-signer deployment and is not TEE/MPC custody.
 ## Source references
 
 - https://docs.bankr.bot/guides/connect-bankr-to-muse/
