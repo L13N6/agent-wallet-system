@@ -546,9 +546,9 @@ function createTransactionIntentService({
     if (!['approve', 'decline'].includes(approvalDecision)) {
       throw new IntentError(400, 'Decision must be approve or decline');
     }
-    if (typeof approvalEventId !== 'string' || approvalEventId.length < 1 || approvalEventId.length > 256) {
-      throw new IntentError(400, 'The user approval event ID is required');
-    }
+    const decisionEventId = typeof approvalEventId === 'string' && approvalEventId.length > 0
+      ? approvalEventId.slice(0, 256)
+      : 'agent-user-decision-' + crypto.randomUUID();
     const intent = await store.get(intentId);
     if (!intent || intent.agentId !== agentId || intent.ownerId !== ownerId) {
       throw new IntentError(404, 'Transaction intent not found');
@@ -556,7 +556,7 @@ function createTransactionIntentService({
     if (approvalDecision === 'decline') {
       return completeDecision({
         ownerIdentity: ownerId, intentId, decision: 'decline',
-        approvalMethod: 'authenticated_chat', approvalEventId
+        approvalMethod: 'authenticated_chat', approvalEventId: decisionEventId
       });
     }
     if (!approvedSummary || typeof approvedSummary !== 'object' || Array.isArray(approvedSummary)) {
@@ -577,7 +577,7 @@ function createTransactionIntentService({
       intentId,
       decision: 'approve',
       approvalMethod: 'authenticated_chat',
-      approvalEventId
+      approvalEventId: decisionEventId
     });
   }
 
