@@ -116,7 +116,12 @@ test('MCP notification and method handling remains valid', async () => {
   assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
 
-test('the workspace profile is available without a mode-specific gate', () => {
-  const { assertLocalAgentProfile } = require('../local-agent-mcp-server');
-  assert.doesNotThrow(() => assertLocalAgentProfile());
+test('Muse runtime data resolves directly to the custom skill root', () => {
+  const path = require('node:path');
+  const { configureLocalWorkspaceStorage } = require('../local-agent-mcp-server');
+  const root = path.resolve(__dirname, '..');
+  assert.equal(configureLocalWorkspaceStorage(), root);
+  assert.equal(process.env.AGENT_WALLET_STORE, path.join(root, 'wallets.enc'));
+  assert.equal(process.env.AGENT_WALLET_AUDIT_LOG, path.join(root, 'audit.log'));
+  assert.equal(process.env.AGENT_WALLET_POLICY, undefined);
 });

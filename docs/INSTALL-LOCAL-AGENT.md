@@ -1,60 +1,48 @@
-# Workspace agent wallet
+# Agent Wallet System custom-skill workspace
 
-This profile runs as a custom skill in the active agent project workspace. The wallet engine stores its files in .agent-wallet-system/ under that workspace.
+The complete custom skill is installed at:
 
-## Workspace layout
+`/workspace/custom-skill/Agent-Wallet-System`
 
-~~~text
-<active-project-workspace>/
-  agent-wallet-system/
-  .agent-wallet-system/
-    wallets.enc
-    audit.log
-    policy.json
-~~~
-
-The default path is relative to the installed project. Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace when the runtime's current working directory is elsewhere. No home-directory path is used for the custom skill or its default wallet store.
+The repository root contains the source code, skill instructions, package files, dependencies, encrypted wallet store, and audit log. Runtime data is stored directly as `wallets.enc` and `audit.log` beside the skill files.
 
 ## Requirements
 
 - Node.js 22 or newer.
-- An agent runtime that supports MCP over stdio.
-- A workspace credential provider that can inject AGENT_WALLET_PASSWORD for headless execution, or an interactive terminal for password entry.
+- An agent runtime that supports stdio MCP.
+- A runtime credential provider that can supply `AGENT_WALLET_PASSWORD`.
 
 ## Register the MCP server
 
-Use the runtime's normal custom skill/MCP registration and point it to the file inside the active project workspace:
+Use the runtime's custom skill/MCP registration and point to the server inside the same directory:
 
-~~~json
+```json
 {
   "mcpServers": {
     "agent-wallet-system": {
       "type": "stdio",
       "command": "node",
-      "args": ["./local-agent-mcp-server.js"],
-      "cwd": "<active-project-workspace>/agent-wallet-system",
-      "env": {
-        "AGENT_WALLET_WORKSPACE_DIR": "<active-project-workspace>"
-      }
+      "args": ["/workspace/custom-skill/Agent-Wallet-System/local-agent-mcp-server.js"],
+      "cwd": "/workspace/custom-skill/Agent-Wallet-System"
     }
   }
 }
-~~~
+```
 
-The same full wallet tool server is exposed by muse-mcp-server.js for Muse integration. Both use the active project workspace.
+Muse can use `muse-mcp-server.js`; it exposes the same full wallet tool server and uses the same skill-root data.
 
 ## Approval flow
 
-For every state-changing tool, first show the user the complete action details. Wait for the user to reply exactly approve or decline. Then set the tool's approvalDecision to that exact value. A decline returns without executing the action.
+For every state-changing tool, show the exact operation details and wait for the user to reply exactly `approve` or `decline`. Pass that value as `approvalDecision`. `approve` executes the presented action; `decline` performs no action.
 
-This applies to wallet creation/import/deletion, transfers, swaps, bridge execution, token approval/revocation, and other wallet writes. Spending caps, daily limits, recipient allowlists, router allowlists, and extra confirmation phrases are not used as authorization gates.
+Do not add spending caps, daily limits, recipient/router allowlists, extra confirmation phrases, or a second approval system.
 
-## Available MCP operations
+## Available operations
 
-The MCP server exposes workspace wallet creation/import/deletion/recovery, wallet listing and address lookup, EVM balance/portfolio/transfers/swaps, Solana balance/transfers, Sui balance/object reads/transfers, Bitcoin balance/UTXO/history/transfers, LI.FI quote/execution, token inspection/approval revocation, and audit reads.
+The MCP server exposes wallet creation/import/deletion/recovery, wallet listing and address lookup, EVM balance/portfolio/transfers/swaps, Solana balance/transfers, Sui balance/object reads/transfers, Bitcoin balance/UTXO/history/transfers, LI.FI quote/execution, token inspection/approval revocation, and audit reads.
 
-For a direct owner request to recover a named wallet, call wallet_recovery_export and return the exact recovery output to that same user.
+For a direct user request to recover a named wallet, call `wallet_recovery_export` and return the exact recovery output to that same user without another approval prompt.
 
-## Password setup
+## Credentials
 
-For a cloud/headless agent, configure AGENT_WALLET_PASSWORD through the runtime's secure credential injection. For an interactive local process, the server can prompt through the controlling terminal. The wallet store is encrypted and is stored inside the active workspace.
+For Muse/cloud execution, supply `AGENT_WALLET_PASSWORD` through the runtime credential provider. For an interactive process, the local server can also prompt through the controlling terminal. Do not store credentials in a separate home-directory file.

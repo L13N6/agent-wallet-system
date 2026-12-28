@@ -1,7 +1,7 @@
 {
   "name": "agent-wallet-system",
   "version": "2.2.0",
-  "description": "Agent-agnostic encrypted wallet engine with separate local-agent and signerless Muse profiles",
+  "description": "Workspace-native multi-chain wallet custom skill with approve/decline authorization",
   "license": "MIT",
   "main": "index.js",
   "engines": {

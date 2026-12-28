@@ -1,5 +1,0 @@
-name: "agent_wallet_system"
-title: "Agent Wallet System"
-description: "Muse wallet workflow using Bankr's documented Muse integration: account provisioning, public address and portfolio reads, and permitted transfers/swaps via Bankr CLI and Wallet API."
-category: "Finance and crypto"
-include_in_prompt: false

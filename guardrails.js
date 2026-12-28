@@ -4,11 +4,14 @@ const fs = require('fs');
 const path = require('path');
 
 function getDataPath(envName, fallback) {
-  return path.resolve(process.env[envName] || path.join(
-    process.env.AGENT_WALLET_WORKSPACE_DIR || process.cwd(),
-    '.agent-wallet-system',
-    fallback
-  ));
+  const candidate = process.env[envName]
+    ? path.resolve(process.env[envName])
+    : path.join(__dirname, fallback);
+  const relative = path.relative(__dirname, candidate);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new Error('Wallet audit data must remain inside the Agent Wallet System skill directory');
+  }
+  return candidate;
 }
 
 function ensureWorkspaceDirectory(filePath) {

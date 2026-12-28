@@ -6,10 +6,18 @@ const path = require('path');
 const readline = require('readline');
 const { Writable } = require('stream');
 
-const STORE_PATH = path.resolve(
-  process.env.AGENT_WALLET_STORE ||
-  path.join(process.env.AGENT_WALLET_WORKSPACE_DIR || process.cwd(), '.agent-wallet-system', 'wallets.enc')
-);
+function resolveWorkspaceFile(envName, fallbackName) {
+  const candidate = process.env[envName]
+    ? path.resolve(process.env[envName])
+    : path.join(__dirname, fallbackName);
+  const relative = path.relative(__dirname, candidate);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new Error('Wallet data must remain inside the Agent Wallet System skill directory');
+  }
+  return candidate;
+}
+
+const STORE_PATH = resolveWorkspaceFile('AGENT_WALLET_STORE', 'wallets.enc');
 const STORE_DIR = path.dirname(STORE_PATH);
 const FORMAT_VERSION = 2;
 const SCRYPT = { N: 131072, r: 8, p: 1 };

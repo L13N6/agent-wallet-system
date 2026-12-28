@@ -1,39 +1,39 @@
-# Muse custom skill workspace integration
+# Muse custom-skill workspace integration
 
-Agent Wallet System is a custom skill for the active Muse project workspace. Install the repository and its workspace data in the project workspace exposed to Muse.
+Install the repository as the Muse custom skill at:
+
+`/workspace/custom-skill/Agent-Wallet-System`
+
+This folder is the project root. All skill files, source code, Node dependencies, encrypted wallet data, audit records, and runtime configuration belong inside it.
 
 ## Install
 
-Place this repository under the active project workspace, then install dependencies:
+Place the repository at that exact location and run from the directory:
 
-~~~bash
+```bash
+cd /workspace/custom-skill/Agent-Wallet-System
 npm ci
 npm run test:all
-~~~
+```
 
-The default workspace data directory is:
+The wallet engine stores runtime data directly in the skill root:
 
-~~~text
-.agent-wallet-system/
+```text
+/workspace/custom-skill/Agent-Wallet-System/
   wallets.enc
   audit.log
-  policy.json
-~~~
+```
 
-Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace when the process working directory is elsewhere. For headless execution, provide AGENT_WALLET_PASSWORD through the runtime's secure credential injection.
+The MCP entry points are `muse-mcp-server.js` and `local-agent-mcp-server.js`. Both expose the Agent Wallet System tool set and use the same skill-root wallet data.
 
-## MCP registration
-
-Register muse-mcp-server.js or local-agent-mcp-server.js from the path inside the active project workspace. Both expose the Agent Wallet System wallet tools and use the workspace data directory.
+For headless execution, supply `AGENT_WALLET_PASSWORD` through the runtime's secure credential injection.
 
 ## User approval
 
-Every state-changing operation uses exactly the current user's approve or decline decision. The agent presents the wallet, chain, recipient/contract, amount, expected output and fee, then waits for the user's explicit reply. Approve executes the presented action; decline performs no action.
+Every state-changing operation uses exactly the current user's `approve` or `decline` decision. Present the wallet, chain, recipient/contract, asset, amount, expected output, and fee, then wait for the explicit reply. `approve` executes the presented action; `decline` performs no state change.
 
-No spending cap, daily limit, recipient allowlist, router allowlist, or extra confirmation phrase is used as an authorization gate.
+This is the only authorization gate. Do not add spending caps, daily limits, recipient/router allowlists, extra confirmation phrases, or profile-specific prohibitions.
 
 ## Bankr provider option
 
-The Bankr-backed skill is an optional provider-managed wallet integration. It is separate from the self-managed Agent Wallet System wallet store. Use it when the user chooses a Bankr-managed wallet; use the Agent Wallet System MCP tools when the user chooses a self-managed wallet and those tools are installed in the active workspace.
-
-The Bankr API credential belongs in Muse Secure Credentials Store. It is not a wallet private key.
+Bankr is an optional provider-managed wallet integration. It remains a separate provider path and is not required by the self-managed Agent Wallet System wallet engine.

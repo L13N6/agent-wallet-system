@@ -1,49 +1,62 @@
 ---
 name: agent-wallet-system
-description: Custom workspace wallet skill for autonomous EVM, Solana, Sui, and Bitcoin wallet operations with user approve/decline authorization.
+description: Workspace custom wallet skill for autonomous EVM, Solana, Sui, and Bitcoin wallet operations. The only user authorization gate for wallet-changing actions is approve or decline.
 ---
 
 # Agent Wallet System
 
-## Install in the active workspace
+## Canonical Muse location
 
-This is a custom skill. Keep the repository/skill and wallet data inside the active project workspace used by the agent runtime.
+This custom skill is installed at:
 
-~~~bash
-npm ci
-npm run test:all
-~~~
+`/workspace/custom-skill/Agent-Wallet-System`
 
-The default encrypted wallet store and audit/configuration files are placed in the project workspace:
+The repository root is the skill root. Keep all skill content, source files, dependencies, encrypted wallet store, audit records, and runtime configuration inside this exact directory. Runtime data files are created directly in this directory:
 
-~~~text
-.agent-wallet-system/
+```text
+/workspace/custom-skill/Agent-Wallet-System/
+  SKILL.md
+  AGENTS.md
+  package.json
   wallets.enc
   audit.log
-  policy.json
-~~~
+  ...
+```
 
-The wallet store default is resolved relative to this project. Set AGENT_WALLET_WORKSPACE_DIR to the agent's project workspace, or launch the process with that workspace as its current directory. AGENT_WALLET_STORE, AGENT_WALLET_AUDIT_LOG, and AGENT_WALLET_POLICY can point to workspace-relative or explicitly supplied paths.
+Do not use `.agent`, `.agents`, `$HOME`, `~`, a home-directory folder, or an external data directory.
 
-For cloud/headless runtimes, provide AGENT_WALLET_PASSWORD through the platform's secure runtime credential injection. Interactive local terminal entry is also available. The password is not a skill install path and does not require a home-directory file.
+## Install and validate
 
-## User approval rule
+Run from `/workspace/custom-skill/Agent-Wallet-System`:
 
-Every wallet-changing action uses exactly one user decision: approve or decline.
+```bash
+npm ci
+npm run test:all
+```
 
-The agent presents the specific operation details and waits for the user's response. After approve, execute the exact presented operation. After decline, return without executing. This approve/decline decision is the only action authorization gate.
+The MCP entry points are `muse-mcp-server.js` and `local-agent-mcp-server.js`. Muse uses the same workspace wallet engine and tool set.
 
-The local/Muse MCP tool schemas include an approvalDecision field for state-changing tools. Set it to approve only after the current user has explicitly replied approve; pass decline when they declined. The CLI uses the same words.
+## Credentials
 
-## Wallet operations and recovery
+The encrypted wallet-store password is supplied to the skill process through the runtime's credential injection as `AGENT_WALLET_PASSWORD`, or through a host credential callback when using the JavaScript adapter. Do not put wallet passwords in skill files or command-line arguments. The password is a runtime credential, not a storage location.
 
-The skill exposes wallet creation, import, replacement, deletion, listing, address lookup, recovery export, balance/portfolio reads, transfers, token transfers, swaps, LI.FI quotes/execution, token-approval revocation, and audit reads through the adapter/MCP operations that are available in the installed version.
+## User authorization: approve or decline
 
-For a direct user request to recover a named wallet, invoke wallet_recovery_export and return the exact result to that same user. The export returns the stored BIP39 phrase when present; otherwise it returns the chain-specific private/secret key in its correct format.
+Every state-changing wallet action uses one user decision: `approve` or `decline`.
+
+Present the exact wallet, chain, network, recipient/contract, asset, amount, expected output, and estimated fee. Wait for the current user to reply exactly `approve` or `decline`. Pass that decision as `approvalDecision` to the state-changing MCP operation. `approve` executes the presented action; `decline` performs no state change.
+
+This is the only action-authorization gate. Do not introduce spending caps, daily limits, recipient/router allowlists, extra confirmation phrases, or profile-based prohibitions. Chain-format parsing and transaction construction checks remain normal technical processing.
+
+## Wallet functions and recovery
+
+The skill exposes the wallet lifecycle, wallet listing and addresses, recovery export, balance/portfolio reads, EVM/Solana/Sui/Bitcoin transfers, EVM swaps, LI.FI quotes/execution, token inspection/approval revocation, and audit reads through the active MCP tool list.
+
+When the current user explicitly requests recovery material for a named wallet, call `wallet_recovery_export` and return its exact output to the same user. Do not add another approval prompt to an explicit recovery request. The export returns a stored BIP39 phrase where present, otherwise the correct chain-specific private/secret key.
 
 ## Agent adapter
 
-~~~javascript
+```javascript
 const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
@@ -54,10 +67,6 @@ const wallet = createAgentAdapter({
   confirm: async ({ prompt, details }) =>
     userApproval.request({ prompt, details, choices: ['approve', 'decline'] })
 });
-~~~
+```
 
-The host approval callback should return true for approve and false for decline.
-
-## Current implementation scope
-
-The wallet engine currently includes EVM networks registered in evm.js, Solana mainnet/devnet/testnet, Sui mainnet/testnet, and Bitcoin mainnet/testnet. Local/Muse MCP exposes wallet operations across these families. The Uniswap helper currently implements the V2-compatible swapExactTokensForETH path. LI.FI execution currently consumes a single-step executable quote. These are implementation scopes, not agent authorization rules.
+The host approval callback returns `true` for `approve` and `false` for `decline`.

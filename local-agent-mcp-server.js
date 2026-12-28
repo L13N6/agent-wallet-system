@@ -198,14 +198,10 @@ function assertLocalAgentProfile() {
 }
 
 function configureLocalWorkspaceStorage() {
-  const root = path.resolve(process.env.AGENT_WALLET_WORKSPACE_DIR || process.cwd());
-  fs.mkdirSync(root, { recursive: true });
-  const dataDir = path.join(root, '.agent-wallet-system');
-  fs.mkdirSync(dataDir, { recursive: true });
-  process.env.AGENT_WALLET_STORE = path.join(dataDir, 'wallets.enc');
-  process.env.AGENT_WALLET_POLICY = path.join(dataDir, 'policy.json');
-  process.env.AGENT_WALLET_AUDIT_LOG = path.join(dataDir, 'audit.log');
-  return dataDir;
+  process.env.AGENT_WALLET_STORE = path.join(__dirname, 'wallets.enc');
+  process.env.AGENT_WALLET_AUDIT_LOG = path.join(__dirname, 'audit.log');
+  delete process.env.AGENT_WALLET_POLICY;
+  return __dirname;
 }
 
 function promptLocalAgentPassword() {

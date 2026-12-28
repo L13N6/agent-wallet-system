@@ -1,28 +1,31 @@
-# Cloud agent workspace integration
+# Muse cloud custom-skill integration
 
-Agent Wallet System is a custom skill. Install the repository, run its MCP server, and store the encrypted wallet data inside the cloud agent's active project workspace.
+The Muse custom skill is the repository root installed at `/workspace/custom-skill/Agent-Wallet-System`.
 
-## Workspace layout
+Keep the entire skill and its runtime files within that folder:
 
-~~~text
-<active-project-workspace>/
-  agent-wallet-system/
-  .agent-wallet-system/
-    wallets.enc
-    audit.log
-    policy.json
-~~~
+```text
+/workspace/custom-skill/Agent-Wallet-System/
+  SKILL.md
+  local-agent-mcp-server.js
+  muse-mcp-server.js
+  package.json
+  package-lock.json
+  wallets.enc
+  audit.log
+  node_modules/
+```
 
-Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace. The default wallet store is .agent-wallet-system/wallets.enc beneath the installed project directory. For headless execution, pass AGENT_WALLET_PASSWORD through the cloud runtime's secure credential injection.
+Run `npm ci` in this folder to install the pinned dependencies. For a headless runtime, inject `AGENT_WALLET_PASSWORD` through the platform's runtime credential mechanism.
 
 ## Approval
 
-Every state-changing wallet action is authorized by the current user's exact approve or decline reply. The agent presents the exact transaction details and waits for the user's decision. Approve executes the presented action; decline performs no action.
+Every state-changing wallet action uses the current user's exact `approve` or `decline` reply. Present the exact transaction details and wait for that decision. `approve` executes the presented operation; `decline` performs no state change.
 
-The user's approve or decline decision is the sole action authorization gate; no wallet spending cap or address allowlist is applied.
+No separate spending limit, daily limit, address/router allowlist, profile block, or additional confirmation phrase is an authorization gate.
 
-## Cloud transaction integrations
+## MCP server
 
-The project includes local/Muse MCP tools and a separate remote transaction-intent API. Use the MCP profile when the runtime can run the Node.js process and stdio MCP tools in its project workspace. Use the remote API when the wallet engine is deployed as a separate service and the agent has access to that connector.
+Muse can load `muse-mcp-server.js` from this skill directory. It exposes the same workspace wallet operations as `local-agent-mcp-server.js`.
 
-The remote API is a software-signer deployment. It requires the deployment to provide persistent storage, runtime credential injection, and the approve/decline decision from the current user. It is not a turnkey hosted service.
+The separate remote transaction-intent API remains an optional deployment model. Its service-side storage belongs to the service deployment workspace; it is not the storage path for the Muse custom skill.

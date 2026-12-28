@@ -1,79 +1,71 @@
-# Install Agent Wallet System in a project workspace
+# Install Agent Wallet System in the custom-skill workspace
 
-Agent Wallet System is a custom skill. Install it inside the active project workspace used by the local or cloud agent runtime. The skill and its default wallet files stay within that project workspace.
+The repository root is the custom skill. The canonical Muse location is:
+
+`/workspace/custom-skill/Agent-Wallet-System`
+
+Keep the code, package files, Node dependencies, encrypted wallet data, audit records, and configuration inside that folder.
 
 ## Requirements
 
 - Node.js 22 or newer.
 - Git and npm.
-- An agent runtime with Node.js execution. MCP tools are available through stdio MCP.
+- An agent runtime that supports Node.js execution and stdio MCP.
 
 ## Install
 
-Clone the repository into the current project workspace:
+From the custom-skill parent workspace:
 
-~~~bash
-git clone https://github.com/L13N6/agent-wallet-system.git
-cd agent-wallet-system
+```bash
+git clone https://github.com/L13N6/agent-wallet-system.git Agent-Wallet-System
+cd Agent-Wallet-System
 npm ci
 npm run test:all
-~~~
+```
 
 ## Workspace data
 
-The default wallet and supporting files are stored in the project workspace:
+The default files live directly in the custom skill directory:
 
-~~~text
-<active-project-workspace>/
-  agent-wallet-system/
-  .agent-wallet-system/
-    wallets.enc
-    audit.log
-    policy.json
-~~~
+```text
+/workspace/custom-skill/Agent-Wallet-System/
+  wallets.enc
+  audit.log
+```
 
-Run the MCP process with AGENT_WALLET_WORKSPACE_DIR set to the active project workspace, or start it with that workspace as its current working directory. The server creates .agent-wallet-system/ there and sets the wallet-store, audit, and policy paths.
+No separate project data folder or home-directory location is used.
 
-For a cloud/headless agent, pass AGENT_WALLET_PASSWORD through the platform's secure runtime credential injection. An interactive local terminal prompt is also supported.
+## MCP registration
 
-## Start and register the MCP tools
+Register the server path within this custom skill directory. The MCP process working directory should be `/workspace/custom-skill/Agent-Wallet-System`:
 
-Register the MCP server path inside the active project workspace:
-
-~~~json
+```json
 {
   "mcpServers": {
     "agent-wallet-system": {
       "type": "stdio",
       "command": "node",
-      "args": ["./local-agent-mcp-server.js"],
-      "cwd": "<active-project-workspace>/agent-wallet-system",
-      "env": {
-        "AGENT_WALLET_WORKSPACE_DIR": "<active-project-workspace>"
-      }
+      "args": ["/workspace/custom-skill/Agent-Wallet-System/muse-mcp-server.js"],
+      "cwd": "/workspace/custom-skill/Agent-Wallet-System"
     }
   }
 }
-~~~
-
-Muse can use muse-mcp-server.js, which exposes the same approval-gated wallet tools.
+```
 
 ## User approve/decline flow
 
-For every wallet-changing action, present the exact operation details and wait for the current user to reply exactly approve or decline. Pass that decision as approvalDecision to the MCP tool. Approve executes the presented action; decline performs no action.
-
-This flow applies to wallet creation, import, replacement, deletion, transfers, swaps, bridge execution, and token approval/revocation. The project does not use spending caps, daily limits, recipient allowlists, router allowlists, or extra confirmation phrases as authorization gates.
+For every wallet-changing action, present the exact operation details and wait for the current user to reply exactly `approve` or `decline`. Pass that decision as `approvalDecision` to the MCP tool. `approve` executes the presented action; `decline` performs no state change.
 
 ## First wallet
 
-Call wallet_create with a wallet name, chain, network, and approvalDecision after the user approves. The encrypted wallet store is created in the workspace data directory.
+Call `wallet_create` with a wallet name, chain, network, and `approvalDecision: "approve"` only after the user has approved the presented creation request.
 
 ## Recovery
 
-For a direct request to recover a named wallet, call wallet_recovery_export and return the exact result to the requesting user. The tool returns the stored BIP39 phrase where available, otherwise the chain-specific private/secret key.
+For a direct request to recover a named wallet, call `wallet_recovery_export` and return the exact result to the requesting user. The tool returns the stored BIP39 phrase where available, otherwise the chain-specific private/secret key.
 
 ## Run tests
 
-~~~bash
+```bash
 npm run test:all
-~~~
+```

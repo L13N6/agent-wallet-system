@@ -4,10 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-test-'));
+const skillRoot = path.resolve(__dirname, '..');
+const temp = fs.mkdtempSync(path.join(skillRoot, 'test-wallet-data-'));
 process.env.AGENT_WALLET_STORE = path.join(temp, 'wallets.enc');
 const store = require('../wallet-store');
 const walletManager = require('../wallet-manager');
@@ -64,8 +64,10 @@ test('wallet metadata is persisted and wallet deletion is explicit', () => {
   assert.throws(() => store.loadWallet('meta-wallet', password), /not found/);
 });
 
-test('wallet store uses the configured project workspace path', () => {
+test('wallet store test data stays inside the custom skill workspace', () => {
   assert.equal(store.STORE_PATH, path.resolve(process.env.AGENT_WALLET_STORE));
+  const relative = path.relative(skillRoot, store.STORE_PATH);
+  assert.ok(relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
 });
 
 test('store file is owner-readable on POSIX', () => {

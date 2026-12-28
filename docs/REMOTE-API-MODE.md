@@ -2,29 +2,27 @@
 
 ## Purpose
 
-Remote API Mode exposes Agent Wallet System to an agent runtime over HTTPS. The remote service owns the encrypted wallet store, while the agent submits transaction requests and receives transaction summaries and results.
+Remote API Mode exposes Agent Wallet System to an agent runtime over HTTPS. The cloud service owns the encrypted wallet store while the agent submits transaction requests and receives transaction summaries and results.
 
-The cloud agent's skill and related working files remain in its active project workspace. The remote service stores its wallet files in the workspace or mounted project data directory selected for that deployment.
+The Muse custom skill itself remains at `/workspace/custom-skill/Agent-Wallet-System`. Its code, dependencies, and workspace files remain inside that directory. A separately deployed remote signer uses the working directory configured for that service.
 
 ## Components
 
-- agent-api.js: read-only wallet, balance, portfolio, audit, and token inspection routes.
-- transaction-api.js: transaction intent preparation and execution routes.
-- transaction-intents.js: user approve/decline decision handling, transaction summary integrity, idempotency, and ambiguous-broadcast status.
-- agent-adapter.js: credential retrieval and EVM transaction callbacks.
-- remote-api.js: framework-neutral HTTP router.
+- `agent-api.js`: wallet, balance, portfolio, audit, and token inspection routes.
+- `transaction-api.js`: transaction intent preparation and execution routes.
+- `transaction-intents.js`: user approve/decline decision handling, transaction summary integrity, idempotency, and broadcast status.
+- `agent-adapter.js`: credential retrieval and transaction callbacks.
+- `remote-api.js`: framework-neutral HTTP router.
 
 ## Authorization
 
-For each wallet-changing action, show the exact prepared transaction summary to the user and wait for the exact reply approve or decline. Approve continues with that exact payload; decline performs no execution.
+For each wallet-changing action, show the exact prepared transaction summary to the user and wait for the exact reply `approve` or `decline`. `approve` executes that exact prepared action; `decline` performs no execution.
 
-The API does not apply spending caps, daily caps, recipient allowlists, or wallet allowlists as action authorization gates. The deployment supplies the current user's approve/decline decision to the transaction-intent service.
+The user's approve/decline decision is the only action-authorization gate. Do not add spending caps, daily caps, recipient/router allowlists, or additional confirmation phrases.
 
-## Workspace and credentials
+## Service credentials and data
 
-Keep the installed custom skill in the agent's active project workspace. The default encrypted wallet store path is .agent-wallet-system/wallets.enc beneath the project. Set AGENT_WALLET_WORKSPACE_DIR or AGENT_WALLET_STORE to a directory within the deployment's project workspace or mounted project data directory.
-
-For cloud/headless operation, retrieve the wallet-store password from the deployment's credential provider and inject it into the wallet process from runtime credential storage.
+The remote service deployment supplies its own credentials and persistent service workspace. That workspace is separate from the Muse custom-skill workspace and does not change the required skill location at `/workspace/custom-skill/Agent-Wallet-System`.
 
 ## Current implementation scope
 

@@ -3,10 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-audit-'));
+const skillRoot = path.resolve(__dirname, '..');
+const temp = fs.mkdtempSync(path.join(skillRoot, 'test-audit-data-'));
 process.env.AGENT_WALLET_AUDIT_LOG = path.join(temp, 'audit.log');
 const guard = require('../guardrails');
 

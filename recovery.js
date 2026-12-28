@@ -8,10 +8,6 @@ async function main() {
   if (!name) throw new Error('Usage: node recovery.js <wallet-name>');
   const password = await ask('Wallet-store password: ', true);
   const wallet = loadWallet(name, password);
-  if (await ask('Type approve or decline to display this wallet recovery material: ') !== 'approve') {
-    throw new Error('User declined recovery export');
-  }
-
   if (wallet.chain === 'evm') {
     if (wallet.mnemonic) {
       console.log('Recovery phrase (store it securely; return it only to the requesting wallet owner):');
