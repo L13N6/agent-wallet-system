@@ -13,7 +13,6 @@ async function main() {
   const name = process.argv[2];
   if (!name) throw new Error('Usage: node generate.js <wallet-name>');
   const password = await ask('Wallet-store password: ', true);
-  if (password.length < 12) throw new Error('Password must contain at least 12 characters');
   if (password !== await ask('Repeat password: ', true)) throw new Error('Passwords do not match');
   const wallet = generateWallet(name, password);
   console.log('Address: ' + wallet.address);
