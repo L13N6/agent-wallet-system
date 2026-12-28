@@ -193,7 +193,7 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
     }
     if (typeof options.confirm === 'function') {
       if (await options.confirm({
-        phrase: 'RESET LI.FI APPROVAL',
+        phrase: 'approve',
         prompt: 'Reset the existing LI.FI allowance to zero before setting the exact new allowance',
         details: { network, from: wallet.address, token: tokenAddress, spender, currentAllowance: current.toString(), newAllowance: '0', estimatedFee: ethers.formatEther(resetFee) }
       }) !== true) throw new Error('LI.FI allowance reset cancelled');
@@ -223,7 +223,7 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
     gasLimit: gasLimitWithBuffer.toString(), estimatedFee: ethers.formatEther(estimatedFee)
   };
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase: 'APPROVE EXACT AMOUNT', prompt: 'Review the exact token allowance required by this LI.FI route', details }) !== true) throw new Error('Token approval cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt: 'Review the exact token allowance required by this LI.FI route', details }) !== true) throw new Error('Token approval cancelled');
   } else if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined token approval');
 
   const sent = await token.approve(spender, amount, { gasLimit: gasLimitWithBuffer });
@@ -350,8 +350,8 @@ async function executeQuote(options) {
     gasLimit: gasLimit.toString(), estimatedGasFee: ethers.formatEther(estimatedFee)
   };
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase: 'EXECUTE LI.FI ROUTE', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
-  } else if (await ask('Type EXECUTE LI.FI ROUTE to broadcast: ') !== 'EXECUTE LI.FI ROUTE') throw new Error('LI.FI route cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
+  } else if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined LI.FI route');
   claimSpendReservationForBroadcast(policyResult.reservationId, { walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol });
   sourceBroadcastAttempted = true;
   const sent = await wallet.sendTransaction({ ...tx, gasLimit });
