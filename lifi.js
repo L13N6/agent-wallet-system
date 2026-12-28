@@ -4,7 +4,7 @@ const { ethers } = require('ethers');
 const { loadWallet, ask } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
 const { getProvider, getNetworkConfig, assertNetwork } = require('./evm');
-const { assertTransferAllowed, claimSpendReservationForBroadcast, assertRecipientAllowed, recordAudit } = require('./guardrails');
+const { recordAudit } = require('./guardrails');
 
 const API_BASE = 'https://li.quest/v1';
 const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000';
@@ -313,15 +313,6 @@ async function executeQuote(options) {
   if (request.chainId !== undefined && Number(request.chainId) !== Number(fromConfig.chainId)) throw new Error('LI.FI transaction request has an unexpected chain ID');
   if (request.from && request.from.toLowerCase() !== wallet.address.toLowerCase()) throw new Error('LI.FI transaction request sender mismatch');
   const nativeValue = validateNativeValue(fresh.action.fromToken?.address, fresh.action.fromAmount, request.value);
-  await assertRecipientAllowed({
-    walletName: options.walletName, network: destinationNetwork, to: fresh.action.toAddress,
-    asset: original.inputSymbol, amount: original.inputAmount
-  });
-  const policyResult = await assertTransferAllowed({
-    walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol,
-    amount: original.inputAmount, to: fresh.action.toAddress, operation: 'swap-or-bridge',
-    skipRecipientWhitelist: true
-  });
   let approval = null;
   let sourceBroadcastAttempted = false;
   let sourceReceipt = null;
@@ -352,7 +343,6 @@ async function executeQuote(options) {
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'approve', prompt: 'Review the refreshed swap/bridge route and minimum output', details }) !== true) throw new Error('LI.FI route cancelled');
   } else if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined LI.FI route');
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol });
   sourceBroadcastAttempted = true;
   const sent = await wallet.sendTransaction({ ...tx, gasLimit });
   sourceReceipt = await sent.wait();
@@ -364,7 +354,7 @@ async function executeQuote(options) {
     status: sameChain ? 'confirmed' : 'source-confirmed-destination-pending'
   };
   try {
-    recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, reservationId: policyResult.reservationId, status: result.status });
+    recordAudit({ type: sameChain ? 'swap.broadcast' : 'bridge.broadcast', walletName: options.walletName, network: sourceNetwork, asset: original.inputSymbol, amount: original.inputAmount, to: request.to, txHash: sent.hash, status: result.status });
   } catch (auditError) {
     result.auditWarning = 'LI.FI source transaction succeeded, but the audit log write failed: ' + auditError.message;
   }
