@@ -197,7 +197,7 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
         prompt: 'Reset the existing LI.FI allowance to zero before setting the exact new allowance',
         details: { network, from: wallet.address, token: tokenAddress, spender, currentAllowance: current.toString(), newAllowance: '0', estimatedFee: ethers.formatEther(resetFee) }
       }) !== true) throw new Error('LI.FI allowance reset cancelled');
-    } else if (await ask('Type RESET LI.FI APPROVAL to clear the existing allowance: ') !== 'RESET LI.FI APPROVAL') {
+    } else if (await ask('Type approve or decline: ') !== 'approve') {
       throw new Error('LI.FI allowance reset cancelled');
     }
     const resetTx = await token.approve(spender, 0n, { gasLimit: resetGasLimit });
