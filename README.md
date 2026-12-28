@@ -4,7 +4,7 @@ Agent Wallet System is a custom agent skill and multi-chain wallet engine for EV
 
 ## Workspace installation
 
-Install this skill inside the active project workspace used by the agent runtime. Do not place the skill or its wallet data under a home-directory path. Cloud agents use their project workspace.
+Install this skill inside the active project workspace used by the agent runtime. Cloud agents use this project workspace for the skill source and wallet data.
 
 ~~~bash
 npm ci
