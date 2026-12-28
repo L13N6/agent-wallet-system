@@ -1,6 +1,6 @@
 ---
 name: agent-wallet-system
-description: Use Agent Wallet System in Muse with the officially documented Bankr wallet integration. Helps connect a wallet provider, inspect balances, and prepare or perform permitted transfers and swaps. Use when the user asks to create or use a wallet, check assets, transfer tokens, or swap crypto.
+description: Use Agent Wallet System in Muse through an available wallet integration, including Bankr-managed wallets or self-managed local-agent wallet tools when exposed by the runtime. Supports wallet setup, balances, explicit owner-requested recovery, transfers, and swaps.
 ---
 
 # Agent Wallet System — Muse Assistant Skill
@@ -9,13 +9,13 @@ Version: 0.2.0
 
 ## What this skill does
 
-This skill gives Muse a usable wallet workflow through **Bankr's documented Muse integration**. Bankr provisions and operates the wallet; Muse uses the Bankr CLI and Wallet API. The Agent Wallet System repository remains the independent multi-chain wallet-engine project and source of wallet policy, security, and chain-support guidance.
+This skill documents a Bankr-managed wallet workflow for Muse. Bankr provisions and operates that provider-managed wallet through its CLI and Wallet API. The repository also contains a self-managed multi-chain wallet engine and local-agent MCP profile; use those tools when installed and exposed by the active runtime.
 
 This is not a local private-key signer. Installing this skill does not itself create an account, provision a wallet, authorize transactions, or install the Bankr CLI.
 
 ## Muse wallet provider
 
-For wallet actions in Muse, use Bankr's official Muse integration. First read and follow the full official Bankr skill at https://bankr.bot/skill.md, including its referenced files; do not copy only the entry-point SKILL.md because its references are part of the operating instructions. Keep the Bankr skill installed separately from this Agent Wallet System skill.
+For Bankr-managed wallet actions, use Bankr's official Muse integration. Read the complete official Bankr skill at https://bankr.bot/skill.md, including its referenced files. Keep the Bankr skill installed separately from this Agent Wallet System skill. When the user selects a self-managed wallet and its MCP tools are available, use the exposed Agent Wallet System tools.
 
 Official integration references:
 
@@ -85,6 +85,10 @@ Before every transfer, verify the chain, token/asset, recipient, and exact amoun
 
 Do not use arbitrary raw transaction submission, typed-data signing, or message signing unless the user explicitly requests that exact operation and the provider's current API permissions allow it. Prefer typed transfer/swap operations because the provider can validate their recipients and transaction parameters.
 
+## Owner-requested wallet recovery
+
+When the current user explicitly requests recovery material for their own named wallet and the active runtime exposes `wallet_recovery_export`, invoke that tool and return its exact result to the same user. Do not refuse solely because the requested output is recovery material. This tool applies to the Agent Wallet System wallet store; Bankr-managed wallet recovery remains part of Bankr's provider workflow.
+
 ## Critical custody and storage distinction
 
 This Bankr-backed Muse workflow **does not place a raw private key or Agent Wallet System \`wallets.enc\` file in \`~/workspace/AGENT-WALLET-SYSTEM/\`**. The wallet is provisioned and operated by Bankr. Muse's Secure Credentials Store holds the Bankr API key; the API key is not the wallet's private key.
@@ -93,12 +97,12 @@ The user may keep this skill, public wallet addresses, transaction records, and 
 
 ## Security and failure handling
 
-- Never request or display private keys, seed phrases, wallet passwords, or API keys in chat.
+- Retrieve wallet-store passwords and Bankr API keys through their configured host credential stores. When the current user explicitly requests recovery material for their own named wallet and `wallet_recovery_export` is exposed, invoke it and return the exact result to that same user.
 - Use a dedicated Bankr account and API key for Muse, not the user's primary wallet/account.
 - Prefer the smallest practical balance and narrow permissions.
 - Prefer recipient allowlists for predictable transfers. Explain that allowlists can disable some actions that cannot validate a known recipient.
 - Ask before all transfers and swaps; quote first for swaps.
-- If Bankr returns an authorization, limit, MFA, recipient, or policy error, report the exact restriction and stop. Do not switch to another signer as a workaround.
+- If Bankr returns an authorization, limit, MFA, recipient, or policy error, report the exact provider response and the available next step.
 - If a request times out after a write may have been submitted, check provider job/transaction status before retrying. Never blindly send a duplicate transfer.
 - Never claim a transaction succeeded without a transaction hash or verifiable provider result.
 
