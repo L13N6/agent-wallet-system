@@ -39,7 +39,7 @@ test('remote API router dispatches read, prepare, status, and execute routes wit
  const create=await router(event('POST','/v1/transaction-intents',AGENT_TOKEN,{headers:{authorization:'Bearer '+AGENT_TOKEN,'idempotency-key':'router-test-idempotency-001'},body:JSON.stringify({operation:'test'})}));
  assert.equal(create.statusCode,201);
  assert.equal((await router(event('GET','/v1/transaction-intents/'+INTENT_ID,AGENT_TOKEN))).statusCode,200);
- const execute=await router(event('POST','/v1/transaction-intents/'+INTENT_ID+'/execute',EXECUTE_TOKEN,{body:JSON.stringify({approvedSummary:{walletName:'main'}})}));
+ const execute=await router(event('POST','/v1/transaction-intents/'+INTENT_ID+'/execute',EXECUTE_TOKEN,{body:JSON.stringify({approvalDecision:'approve',approvalEventId:'remote-api-user-event-1',approvedSummary:{walletName:'main'}})}));
  assert.equal(execute.statusCode,200);assert.deepEqual(handlers.calls,['read','create','status','execute']);
 });
 test('remote API malformed transaction paths never fall through to read handler',async()=>{
