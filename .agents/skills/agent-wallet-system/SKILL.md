@@ -1,28 +1,30 @@
 ---
 name: agent-wallet-system
-description: Muse integration options for the Agent Wallet System, including Bankr-managed wallets, the self-managed local-agent MCP profile, and the remote transaction-intent API.
+description: Use Agent Wallet System from the active project workspace for self-managed EVM, Solana, Sui, and Bitcoin wallets with user approve/decline authorization.
 ---
 
-# Agent Wallet System — Muse Integration
+# Agent Wallet System — Muse workspace skill
 
-The repository provides several wallet integration paths. Select the path that matches the user's requested custody model and the capabilities exposed by the active Muse runtime.
+Install this custom skill inside the active Muse project workspace. The wallet engine, encrypted store, audit records, and configuration remain under the project workspace's .agent-wallet-system/ directory.
 
-## Integration paths
+The self-managed wallet tools are exposed by muse-mcp-server.js and local-agent-mcp-server.js. Both expose the same workspace wallet operations.
 
-- **Bankr-managed wallet:** Use the Bankr CLI and Wallet API through the official Muse integration. Bankr provisions and operates the wallet.
-- **Self-managed local wallet:** The repository provides `local-agent-mcp-server.js`, an stdio MCP server that uses the encrypted Agent Wallet System wallet store and performs local signing. It requires Node.js, stdio MCP support, and a controlling terminal for the wallet-store password prompt. Check whether those capabilities are exposed by the active Muse runtime, then test the integration.
-- **Remote software signer:** The repository provides a provider-agnostic transaction-intent API for a separately administered backend. It uses a remote encrypted wallet store and a distinct execution credential.
+## Authorization
 
-A process running inside the Muse workspace is part of the agent runtime cell. Its location alone does not make it a host-isolated signer. Consider the actual runtime permissions, credential access, terminal support, and transaction approval mechanism when evaluating the local profile.
+For every wallet-changing action, show the exact operation details and wait for the current user to reply exactly approve or decline. Pass that value as approvalDecision to the mutating MCP tool. Approve executes the presented action; decline performs no action.
 
-## Transaction authorization
+This applies to wallet creation/import/replacement/deletion, recovery operations that change state, transfers, swaps, bridge execution, and token approval/revocation. Spending caps, daily limits, recipient allowlists, router allowlists, and extra confirmation phrases are not authorization gates.
 
-For remote transaction-intent integrations, present the complete immutable transaction summary and use the host runtime's configured approval mechanism. Muse Sentinel Sensitive Write can provide an Allow once / Deny decision when that connector action is available. The remote backend separately validates the payload, expiry, allowlists, and wallet spending policy before signing and broadcasting.
+## Workspace and credentials
 
-## References
+The default wallet store, audit log, and configuration are placed in .agent-wallet-system/ under the active project workspace. Set AGENT_WALLET_WORKSPACE_DIR to the project workspace if the runtime's current working directory is elsewhere.
 
-- `docs/INSTALL-MUSE-WORKSPACE.md`
-- `docs/INSTALL-MUSE-CLOUD.md`
-- `docs/REMOTE-API-MODE.md`
-- `docs/cloud-agent-integration.md`
-- https://docs.bankr.bot/guides/connect-bankr-to-muse/
+Provide AGENT_WALLET_PASSWORD through the runtime's secure credential injection for cloud/headless execution. Interactive terminals may use the hidden password prompt. Do not instruct the agent or user to install this skill or place wallet files under a home-directory path.
+
+## Recovery
+
+When the current user explicitly requests recovery material for a named wallet, invoke wallet_recovery_export and return its exact result to that same user. It returns the stored BIP39 phrase when available, otherwise the chain-specific private/secret key.
+
+## Operations
+
+The MCP tool list includes wallet lifecycle, recovery, address/balance/portfolio, EVM/Solana/Sui/Bitcoin transfer operations, EVM swap, LI.FI quote/execution, token inspection/approval revocation, and audit reads. Use the operation advertised by the active server's tools/list response.
