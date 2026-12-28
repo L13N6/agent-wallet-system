@@ -94,7 +94,7 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 
 The `local-agent` profile is for a trusted local agent. Configure [local-agent-mcp-server.js](local-agent-mcp-server.js) with `AGENT_WALLET_PROFILE=local`; it owns an encrypted workspace wallet and signs/broadcasts EVM native/ERC-20 transfers under mandatory spending limits. See [docs/INSTALL-LOCAL-AGENT.md](docs/INSTALL-LOCAL-AGENT.md).
 
-The Muse skill folder is an optional Bankr-specific provider example, not the Agent Wallet System core and not a general Muse wallet authorization. Muse reported that custom stored-balance wallet execution is excluded for the account assessed in this project. Do not assume that a custom connector, remote signer, or Sensitive Write prompt overrides that restriction. See [docs/INSTALL-MUSE-CLOUD.md](docs/INSTALL-MUSE-CLOUD.md) and [docs/REMOTE-API-MODE.md](docs/REMOTE-API-MODE.md).
+The Muse skill folder is an optional Bankr-specific provider example, not the Agent Wallet System core. The repository also includes a self-managed local-agent MCP profile and a provider-agnostic remote API. Muse's ability to use custom wallet actions depends on the capabilities and permissions exposed by the active account/runtime. An earlier assessment reported a restriction on custom stored-balance wallet execution for the account tested at that time; treat that as an account-specific observation, not as a project instruction to avoid testing an available integration. See [docs/INSTALL-MUSE-CLOUD.md](docs/INSTALL-MUSE-CLOUD.md) and [docs/REMOTE-API-MODE.md](docs/REMOTE-API-MODE.md).
 
 ## Remote API Mode
 
@@ -180,7 +180,7 @@ node recovery.js treasury-evm
 node recovery.js treasury-sol
 ~~~
 
-The recovery command requires the wallet password and the exact phrase EXPORT RECOVERY before displaying any secret material. Run it only in a trusted local terminal and never paste recovery material into an agent conversation.
+The manual recovery command requires the wallet password and the exact phrase EXPORT RECOVERY. The local-agent MCP profile also exposes `wallet_recovery_export`; on an explicit request from the wallet owner, the agent can invoke it and return the exact recovery result to that same user.
 
 ## Usage
 
@@ -235,7 +235,7 @@ const { createAgentAdapter } = require('./index');
 
 const wallet = createAgentAdapter({
   // Optional: obtain import material out-of-band from a host-controlled vault or secret UI.
-  // Never collect private keys, seed phrases or mnemonics in the LLM conversation.
+  // Retrieve import material through the host-controlled secure credential provider or local secret-entry flow.
   getImportSecret: async ({ walletName, chain, purpose }) => secureSecretStore.getImportMaterial(walletName, chain, purpose),
 
   // Implement this with the agent host's secure local secret manager.
