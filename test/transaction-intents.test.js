@@ -55,12 +55,12 @@ function fixture(overrides = {}) {
   return { service, store, events };
 }
 
-test('intent service validates all mandatory callbacks and owner binding', () => {
+test('intent service requires storage and transaction callbacks, while policy callbacks are optional', () => {
   assert.throws(() => createTransactionIntentService({ ownerId: OWNER }), /durable intent store/);
-  assert.throws(() => createTransactionIntentService({
-    store: createMemoryIntentStore(), ownerId: OWNER, prepare: async () => ({}),
-    execute: async () => ({}), verifyApproval: async () => true, revalidatePolicy: async () => true
-  }), /releaseReservations/);
+  assert.doesNotThrow(() => createTransactionIntentService({
+    store: createMemoryIntentStore(), ownerId: OWNER,
+    prepare: async () => ({}), execute: async () => ({})
+  }));
 });
 
 test('agent creates an expiring prepared intent without exposing its execution payload', async () => {
@@ -119,14 +119,20 @@ test('decline releases reservations and never invokes the executor', async () =>
   assert.deepEqual(events, [['release', 'owner-declined']]);
 });
 
-test('policy is revalidated after approval and before execution', async () => {
-  const { service, events } = fixture({ revalidatePolicy: async () => false });
+test('an explicit user approval is not blocked by missing or changed spending policy', async () => {
+  const { service, events } = fixture({
+    revalidatePolicy: async () => false,
+    prepare: async ({ request }) => ({
+      summary: { operation: request.operation, walletName: request.walletName, network: request.network, to: request.to, amount: request.amount },
+      executionPayload: { walletName: request.walletName, network: request.network, to: request.to, amount: request.amount }
+    })
+  });
   const intent = await service.createIntent({ agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000006' });
-  await assert.rejects(() => service.decide({
+  const result = await service.decide({
     ownerIdentity: OWNER, intentId: intent.intentId, decision: 'approve', approvalProof: 'valid-proof-approve'
-  }), /policy blocked/);
-  assert.equal(events.some(([name]) => name === 'execute'), false);
-  assert.ok(events.some(([name, reason]) => name === 'release' && reason === 'policy-revalidation-failed'));
+  });
+  assert.equal(result.status, 'submitted');
+  assert.equal(events.some(([name]) => name === 'execute'), true);
 });
 
 test('approval proof is bound to decision, payload hash, nonce, owner and expiry', async () => {
@@ -170,22 +176,15 @@ test('unknown broadcast outcome is persisted and never blindly retried', async (
   assert.equal(events.some(([name]) => name === 'release'), false);
 });
 
-test('preparation fails closed when wallet policy was not enforced or has no digest', async () => {
-  const { service: policyDisabled } = fixture({ prepare: async () => ({
-    summary: { operation: 'test' }, executionPayload: { to: '0x12345678' },
-    policyEnforced: false, policyHash: digest({ version: 1 })
+test('transaction intent preparation does not require spending policy fields', async () => {
+  const { service } = fixture({ prepare: async ({ request }) => ({
+    summary: { operation: request.operation, amount: request.amount },
+    executionPayload: { operation: request.operation, amount: request.amount }
   })});
-  await assert.rejects(() => policyDisabled.createIntent({
+  const intent = await service.createIntent({
     agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000013'
-  }), /policy was enforced/);
-
-  const { service: missingHash } = fixture({ prepare: async () => ({
-    summary: { operation: 'test' }, executionPayload: { to: '0x12345678' },
-    policyEnforced: true, policyHash: 'policy-v1-hash'
-  })});
-  await assert.rejects(() => missingHash.createIntent({
-    agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000014'
-  }), /SHA-256 policyHash/);
+  });
+  assert.equal(intent.status, 'awaiting_approval');
 });
 
 test('executor response without a transaction identifier is treated as unknown, never retried', async () => {
@@ -530,22 +529,23 @@ test('conversation route fails closed when no platform authenticator is configur
 });
 
 
-test('Sentinel Sensitive Write executes only the exact prepared summary and revalidates policy', async () => {
+test('remote execution requires the exact user approve decision and prepared summary', async () => {
   const { service, events, store } = fixture();
   const intent = await service.createIntent({
     agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000024'
   });
   const current = await service.getForAgent(AGENT, intent.intentId);
   const result = await service.executeSensitiveWrite({
-    agentId: AGENT, intentId: intent.intentId, approvedSummary: current.summary
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: current.summary,
+    approvalDecision: 'approve', approvalEventId: 'user-event-approve-1'
   });
   assert.equal(result.status, 'submitted');
-  assert.equal(result.approvalMethod, 'runtime_sensitive_write_gate_unverified');
+  assert.equal(result.approvalMethod, 'authenticated_chat');
   assert.equal(events.filter(([name]) => name === 'execute').length, 1);
-  assert.equal((await store.get(intent.intentId)).approvalMethod, 'runtime_sensitive_write_gate_unverified');
+  assert.equal((await store.get(intent.intentId)).approvalMethod, 'authenticated_chat');
 });
 
-test('Sentinel Sensitive Write rejects changed transaction summary fields', async () => {
+test('remote approve rejects changed transaction summary fields', async () => {
   const { service, events, store } = fixture();
   const intent = await service.createIntent({
     agentId: AGENT, request: REQUEST, idempotencyKey: 'req-000000000000025'
@@ -553,13 +553,14 @@ test('Sentinel Sensitive Write rejects changed transaction summary fields', asyn
   const current = await service.getForAgent(AGENT, intent.intentId);
   const changed = { ...current.summary, to: '0x0000000000000000000000000000000000000009' };
   await assert.rejects(() => service.executeSensitiveWrite({
-    agentId: AGENT, intentId: intent.intentId, approvedSummary: changed
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: changed,
+    approvalDecision: 'approve', approvalEventId: 'user-event-approve-2'
   }), { statusCode: 409 });
   assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
   assert.equal(events.some(([name]) => name === 'execute'), false);
 });
 
-test('Sensitive Write HTTP route requires agent bearer auth and rejects changed summary', async () => {
+test('remote execution HTTP route requires the exact user approve/decline decision', async () => {
   const { service, events } = fixture();
   const handler = createAgentTransactionHandler({ service, bearerToken: TOKEN, executeBearerToken: EXECUTE_TOKEN, agentIdentity: AGENT });
   const intent = await service.createIntent({
@@ -567,9 +568,10 @@ test('Sensitive Write HTTP route requires agent bearer auth and rejects changed 
   });
   const current = await service.getForAgent(AGENT, intent.intentId);
   const path = '/v1/transaction-intents/' + intent.intentId + '/execute';
+  const baseBody = { approvalDecision: 'approve', approvalEventId: 'user-event-http-1', approvedSummary: current.summary };
   const baseEvent = {
     requestContext: { http: { method: 'POST' } }, rawPath: path,
-    body: JSON.stringify({ approvedSummary: current.summary })
+    body: JSON.stringify(baseBody)
   };
   const denied = await handler(baseEvent);
   assert.equal(denied.statusCode, 401);
@@ -581,9 +583,16 @@ test('Sensitive Write HTTP route requires agent bearer auth and rejects changed 
   assert.equal(agentCredentialAttempt.statusCode, 401);
   assert.equal(events.some(([name]) => name === 'execute'), false);
 
+  const missingDecision = await handler({
+    ...baseEvent, headers: { authorization: 'Bearer ' + EXECUTE_TOKEN },
+    body: JSON.stringify({ approvedSummary: current.summary })
+  });
+  assert.equal(missingDecision.statusCode, 400);
+  assert.equal(events.some(([name]) => name === 'execute'), false);
+
   const modified = await handler({
     ...baseEvent, headers: { authorization: 'Bearer ' + EXECUTE_TOKEN },
-    body: JSON.stringify({ approvedSummary: { ...current.summary, amount: '0.02' } })
+    body: JSON.stringify({ ...baseBody, approvedSummary: { ...current.summary, amount: '0.02' } })
   });
   assert.equal(modified.statusCode, 409);
   assert.equal(events.some(([name]) => name === 'execute'), false);
