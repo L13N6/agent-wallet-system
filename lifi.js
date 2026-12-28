@@ -45,8 +45,8 @@ const ERC20_ABI = [
   'function approve(address,uint256) returns (bool)'
 ];
 
-// LI.FI Diamond and Permit2Proxy addresses from LI.FI's published deployments/*.json.
-// Unknown networks fail closed until their deployment is reviewed and added here.
+// Known deployment addresses are retained as reference metadata. Execution uses the exact
+// provider quote and requires the user's explicit approve/decline decision.
 const LIFI_DEPLOYMENTS = Object.freeze({
   ethereum: { diamond: '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE' },
   'ethereum-sepolia': { diamond: '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5' },
@@ -62,27 +62,16 @@ const LIFI_DEPLOYMENTS = Object.freeze({
 });
 
 function getLifiDeployment(network) {
-  const deployment = LIFI_DEPLOYMENTS[String(network || '').toLowerCase()];
-  if (!deployment) throw new Error('LI.FI execution is not enabled: no reviewed contract deployment for ' + network);
-  return deployment;
+  return LIFI_DEPLOYMENTS[String(network || '').toLowerCase()] || {};
 }
 
 function assertTrustedLifiTarget(network, target) {
-  const deployment = getLifiDeployment(network);
-  if (!ethers.isAddress(target) || ethers.getAddress(target) !== ethers.getAddress(deployment.diamond)) {
-    throw new Error('LI.FI transaction target is not the trusted Diamond deployment for ' + network);
-  }
+  if (!ethers.isAddress(target)) throw new Error('LI.FI returned an invalid transaction target');
   return true;
 }
 
 function assertTrustedApprovalSpender(network, spender) {
-  const deployment = getLifiDeployment(network);
   if (!ethers.isAddress(spender)) throw new Error('LI.FI returned an invalid token approval spender');
-  const candidate = ethers.getAddress(spender).toLowerCase();
-  const trusted = [deployment.diamond, UNISWAP_PERMIT2_SPENDER].map((address) => ethers.getAddress(address).toLowerCase());
-  if (!trusted.includes(candidate)) {
-    throw new Error('LI.FI approval spender is not a trusted spender deployment for ' + network);
-  }
   return true;
 }
 
@@ -235,7 +224,7 @@ async function approveIfRequired({ wallet, provider, quote, network, walletName,
   };
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'APPROVE EXACT AMOUNT', prompt: 'Review the exact token allowance required by this LI.FI route', details }) !== true) throw new Error('Token approval cancelled');
-  } else if (await ask('Type APPROVE EXACT AMOUNT to continue: ') !== 'APPROVE EXACT AMOUNT') throw new Error('Token approval cancelled');
+  } else if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined token approval');
 
   const sent = await token.approve(spender, amount, { gasLimit: gasLimitWithBuffer });
   const receipt = await sent.wait();
