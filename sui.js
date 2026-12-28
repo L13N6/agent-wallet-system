@@ -122,7 +122,7 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   const policyResult = await assertTransferAllowed({ walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), operation: 'transfer' });
   const details = { network: config.network, from, to: toAddress.toLowerCase(), asset: 'SUI', amount, gasBudget: options.gasBudget ? String(options.gasBudget) : 'SDK-estimated', simulationWarning };
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase: 'SEND SUI', prompt: 'Review the simulated Sui transfer', details }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt: 'Review the simulated Sui transfer', details }) !== true) throw new Error('Transaction cancelled');
   } else {
     const { ask } = require('./wallet-store');
     if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
