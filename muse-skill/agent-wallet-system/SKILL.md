@@ -11,7 +11,7 @@ This custom skill exposes the Agent Wallet System wallet engine through MCP insi
 
 ## Install and workspace paths
 
-Install the skill source under the active project workspace. Keep the default wallet data in .agent-wallet-system/ beneath that same workspace. Do not instruct the user or cloud agent to place this custom skill or its data under a home-directory path.
+Install the skill source under the active project workspace. Keep the default wallet data in .agent-wallet-system/ beneath that same workspace.
 
 ~~~bash
 npm ci
@@ -35,7 +35,7 @@ For every state-changing action:
 3. Call the state-changing MCP tool with approvalDecision set to approve only after approve.
 4. Set approvalDecision to decline after decline; no transaction or state change is executed.
 
-This is the only action authorization gate. Do not impose spending caps, daily limits, recipient allowlists, router allowlists, additional confirmations, or mode-specific denials.
+The user's exact approve or decline reply is the only action authorization gate.
 
 ## Wallet recovery
 
