@@ -614,7 +614,7 @@ test('Sentinel Sensitive Write rejects a tampered stored summary even when calle
   record.summary.to = '0x0000000000000000000000000000000000000009';
   await store.transition(intent.intentId, 'awaiting_approval', record);
   await assert.rejects(() => service.executeSensitiveWrite({
-    agentId: AGENT, intentId: intent.intentId, approvedSummary: record.summary
+    agentId: AGENT, intentId: intent.intentId, approvedSummary: record.summary, approvalDecision: 'approve'
   }), { statusCode: 409 });
   assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
   assert.equal(events.some(([name]) => name === 'execute'), false);
