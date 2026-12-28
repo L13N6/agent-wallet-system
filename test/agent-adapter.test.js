@@ -22,7 +22,7 @@ test('agent adapter exposes framework-neutral wallet operations', () => {
     lifi: ['getQuote', 'executeQuote'],
     security: ['scanToken', 'revokeApproval'],
     wallets: ['create', 'import', 'list', 'exportRecovery'],
-    policy: ['set'],
+    policy: ['get'],
     audit: ['list']
   })) {
     for (const method of methods) assert.equal(typeof adapter[namespace][method], 'function');
