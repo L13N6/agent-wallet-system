@@ -94,8 +94,8 @@ async function revokeApproval(walletName, password, network, tokenAddress, spend
   const gasLimit = await provider.estimateGas(request) * 120n / 100n;
   const details = { network, from: wallet.address, token: ethers.getAddress(tokenAddress), spender: ethers.getAddress(spenderAddress), currentAllowance: allowance.toString(), newAllowance: '0', gasLimit: gasLimit.toString() };
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase: 'REVOKE APPROVAL', prompt: 'Review token approval revocation', details }) !== true) throw new Error('Approval revocation cancelled');
-  } else if (await ask('Type REVOKE APPROVAL to continue: ') !== 'REVOKE APPROVAL') throw new Error('Approval revocation cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt: 'Review token approval revocation', details }) !== true) throw new Error('User declined token approval revocation');
+  } else if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined token approval revocation');
   const tx = await token.approve(spenderAddress, 0n, { gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Approval revocation transaction failed');
