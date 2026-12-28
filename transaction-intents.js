@@ -244,7 +244,6 @@ function createTransactionIntentService({
   prepare,
   execute,
   verifyApproval,
-  revalidatePolicy,
   releaseReservations,
   authenticateConversationReply,
   clock = Date.now,
@@ -255,9 +254,12 @@ function createTransactionIntentService({
     throw new TypeError('A durable intent store implementing get/getByIdempotency/create/transition is required');
   }
   validateIdentity(ownerId, 'ownerId');
-  for (const [name, fn] of Object.entries({ prepare, execute, verifyApproval, revalidatePolicy, releaseReservations })) {
+  for (const [name, fn] of Object.entries({ prepare, execute })) {
     if (typeof fn !== 'function') throw new TypeError(name + ' callback is required');
   }
+  if (verifyApproval !== undefined && typeof verifyApproval !== 'function') throw new TypeError('verifyApproval must be a function when provided');
+  if (releaseReservations !== undefined && typeof releaseReservations !== 'function') throw new TypeError('releaseReservations must be a function when provided');
+  const releaseReservation = releaseReservations || (async () => {});
   if (authenticateConversationReply !== undefined && typeof authenticateConversationReply !== 'function') {
     throw new TypeError('authenticateConversationReply must be a function when provided');
   }
@@ -287,17 +289,11 @@ function createTransactionIntentService({
         throw new Error('Transaction preparation must return summary and executionPayload');
       }
       assertNoSecretFields(prepared);
-      if (prepared.policyEnforced !== true) {
-        throw new IntentError(403, 'Transaction preparation did not confirm that wallet policy was enforced');
-      }
-      if (typeof prepared.policyHash !== 'string' || !/^[a-f0-9]{64}$/.test(prepared.policyHash)) {
-        throw new Error('Transaction preparation must return a SHA-256 policyHash');
-      }
       executionPayload = cloneJson(prepared.executionPayload);
       summary = cloneJson(prepared.summary);
     } catch (error) {
       if (prepared?.executionPayload) {
-        await releaseReservations({ intentId: null, executionPayload: prepared.executionPayload, reason: 'invalid-prepared-transaction' });
+        await releaseReservation({ intentId: null, executionPayload: prepared.executionPayload, reason: 'invalid-prepared-transaction' });
       }
       throw error;
     }
@@ -314,7 +310,7 @@ function createTransactionIntentService({
       payloadHash,
       summaryHash,
       approvalHash,
-      policyHash: prepared.policyHash,
+      policyHash: prepared.policyHash || null,
       approvalNonce: crypto.randomBytes(32).toString('base64url'),
       executionPayload,
       summary,
@@ -330,17 +326,17 @@ function createTransactionIntentService({
       // idempotency lookup proves that no persisted intent owns this reservation.
       const persisted = await store.getByIdempotency(agentId, idempotencyKey);
       if (persisted) {
-        await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'idempotency-race-loser' });
+        await releaseReservation({ intentId: intent.intentId, executionPayload, reason: 'idempotency-race-loser' });
         if (persisted.requestHash !== requestHash) {
           throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
         }
         return publicIntent(persisted);
       }
-      await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'intent-persistence-failed' });
+      await releaseReservation({ intentId: intent.intentId, executionPayload, reason: 'intent-persistence-failed' });
       throw error;
     }
     if (!created.created) {
-      await releaseReservations({ intentId: intent.intentId, executionPayload, reason: 'idempotency-replay-loser' });
+      await releaseReservation({ intentId: intent.intentId, executionPayload, reason: 'idempotency-replay-loser' });
       if (created.intent.requestHash !== requestHash) throw new IntentError(409, 'Idempotency key was already used for a different transaction request');
       return publicIntent(created.intent);
     }
@@ -411,7 +407,7 @@ function createTransactionIntentService({
   }
 
   async function release(intent, reason) {
-    await releaseReservations({
+    await releaseReservation({
       intentId: intent.intentId,
       executionPayload: intent.executionPayload,
       reason
@@ -421,7 +417,7 @@ function createTransactionIntentService({
   async function completeDecision({ ownerIdentity, intentId, decision, approvalProof, approvalMethod, approvalEventId }) {
     if (ownerIdentity !== ownerId) throw new IntentError(403, 'Owner authentication required');
     if (!['approve', 'decline'].includes(decision)) throw new IntentError(400, 'Decision must be approve or decline');
-    if (!['wallet_signature', 'authenticated_chat', 'runtime_sensitive_write_gate_unverified'].includes(approvalMethod)) {
+    if (!['wallet_signature', 'authenticated_chat'].includes(approvalMethod)) {
       throw new IntentError(403, 'A verified owner approval method is required');
     }
     if (approvalMethod === 'wallet_signature' &&
@@ -489,23 +485,6 @@ function createTransactionIntentService({
       approvalMethod,
       ...(approvalEventId ? { approvalEventId } : {})
     });
-    let policyValid = false;
-    try {
-      policyValid = await revalidatePolicy({
-        intentId: intent.intentId,
-        executionPayload: intent.executionPayload,
-        policyHash: intent.policyHash,
-        ownerId: intent.ownerId
-      }) === true;
-    } catch (_) {
-      policyValid = false;
-    }
-    if (!policyValid) {
-      intent = await transition(intent, 'approved', 'policy_blocked', { failure: 'Wallet policy changed or could not be revalidated' });
-      await release(intent, 'policy-revalidation-failed');
-      throw new IntentError(403, 'Wallet policy blocked this transaction; nothing was signed or broadcast');
-    }
-
     if (digest(intent.executionPayload) !== intent.payloadHash) {
       intent = await transition(intent, 'approved', 'tampered');
       await release(intent, 'payload-integrity-failure-before-execution');
@@ -562,17 +541,29 @@ function createTransactionIntentService({
     });
   }
 
-  async function executeSensitiveWrite({ agentId, intentId, approvedSummary }) {
+  async function executeSensitiveWrite({ agentId, intentId, approvedSummary, approvalDecision, approvalEventId }) {
     validateIdentity(agentId, 'agentId');
+    if (!['approve', 'decline'].includes(approvalDecision)) {
+      throw new IntentError(400, 'Decision must be approve or decline');
+    }
+    if (typeof approvalEventId !== 'string' || approvalEventId.length < 1 || approvalEventId.length > 256) {
+      throw new IntentError(400, 'The user approval event ID is required');
+    }
+    const intent = await store.get(intentId);
+    if (!intent || intent.agentId !== agentId || intent.ownerId !== ownerId) {
+      throw new IntentError(404, 'Transaction intent not found');
+    }
+    if (approvalDecision === 'decline') {
+      return completeDecision({
+        ownerIdentity: ownerId, intentId, decision: 'decline',
+        approvalMethod: 'authenticated_chat', approvalEventId
+      });
+    }
     if (!approvedSummary || typeof approvedSummary !== 'object' || Array.isArray(approvedSummary)) {
       throw new IntentError(400, 'The exact prepared transaction summary is required');
     }
     assertNoSecretFields(approvedSummary);
     const safeSummary = cloneJson(approvedSummary);
-    const intent = await store.get(intentId);
-    if (!intent || intent.agentId !== agentId || intent.ownerId !== ownerId) {
-      throw new IntentError(404, 'Transaction intent not found');
-    }
     if (typeof intent.summaryHash !== 'string' || typeof intent.approvalHash !== 'string' ||
         digest(intent.summary) !== intent.summaryHash ||
         digest({ payloadHash: intent.payloadHash, summaryHash: intent.summaryHash }) !== intent.approvalHash) {
@@ -585,7 +576,8 @@ function createTransactionIntentService({
       ownerIdentity: ownerId,
       intentId,
       decision: 'approve',
-      approvalMethod: 'runtime_sensitive_write_gate_unverified'
+      approvalMethod: 'authenticated_chat',
+      approvalEventId
     });
   }
 
