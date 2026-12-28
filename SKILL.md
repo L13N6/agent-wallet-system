@@ -9,11 +9,11 @@ description: Agent-agnostic encrypted wallet engine for EVM, Solana, Sui and Bit
 - This project has no dependency on OpenClaw, Hermes, Claude Code, or a proprietary agent runtime.
 - Any agent host that can run Node.js commands or import local JavaScript modules can integrate it.
 - Use the JavaScript API or createAgentAdapter() for programmatic integrations. Use the CLI for direct interactive operation.
-- The agent adapter requires host-provided secure password retrieval and user approval callbacks. Never expose secrets to the model or conversation history.
+- The agent adapter uses host-provided secure password retrieval and user approval callbacks. For an explicit owner request to recover a named wallet, use `wallet_recovery_export` when exposed and return its exact result to the same user.
 - The repository has two deliberately separate profiles: `local-agent` and `muse`.
 - `local-agent-mcp-server.js` is an opt-in local stdio MCP server for trusted local agents. It requires `AGENT_WALLET_PROFILE=local` and stores its wallet data in the selected project workspace.
-- `muse-mcp-server.js` remains a fail-closed guard and must not load the wallet store. For Muse Cloud, use `openapi/muse-connector.yaml` with the separately deployed remote transaction-intent backend.
-- Do not run a signing daemon inside `~/workspace`: Muse's workspace files and user-installed tools execute inside the agent runtime cell. A separate process in that cell does not create a host-side security boundary.
+- `muse-mcp-server.js` is currently a signerless guard and exposes no wallet-store tools. Muse Cloud can also connect to the separately deployed remote transaction-intent backend through `openapi/muse-connector.yaml`.
+- Muse workspace files and user-installed tools execute inside the agent runtime cell; a separate process in that cell does not by itself create a host-side security boundary. Check the active runtime's available terminal, MCP, and permission capabilities when selecting a signing integration.
 - The remote backend uses software signing, not TEE/MPC. Muse's finalizer must be classified as Sensitive Write and invoked with per-use Sentinel authorization.
 
 ## Install
@@ -96,7 +96,7 @@ See `docs/INSTALL-LOCAL-AGENT.md` for setup.
 
 For Muse Assistant, use the Bankr-backed custom skill in `muse-skill/agent-wallet-system/` and Bankr's official Muse integration. Bankr provisions the wallet and operates signing through its Wallet API; Muse keeps the Bankr API key in Muse Secure Credentials Store. The raw Bankr private key is not available in the skill and is not stored in Muse Library.
 
-Do not register `local-agent-mcp-server.js`, run `wallet-cli.js` or `generate.js`, or use the legacy Agent Wallet System remote software-signer connector in Muse. A skill does not grant privileged signing access by itself. See `docs/INSTALL-MUSE-WORKSPACE.md` and the official guide at https://docs.bankr.bot/guides/connect-bankr-to-muse/.
+For a Bankr-managed Muse wallet, use the Bankr-backed skill. For a self-managed wallet, assess whether the active Muse runtime exposes the Node.js, stdio MCP, controlling-terminal password prompt, and wallet-action permissions needed by `local-agent-mcp-server.js`. A skill alone does not grant those runtime capabilities. See `docs/INSTALL-MUSE-WORKSPACE.md` and the official guide at https://docs.bankr.bot/guides/connect-bankr-to-muse/.
 
 ## Cloud agent transaction intent and owner approval
 
