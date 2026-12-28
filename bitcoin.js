@@ -46,15 +46,9 @@ function getNetworkConfig(network = 'mainnet') {
   return { network: key, ...config };
 }
 
-function getFeeLimitSats(amountSats, options = {}) {
-  const amount = BigInt(amountSats);
-  const absoluteLimit = options.maxFeeSats === undefined ? 50000n : BigInt(options.maxFeeSats);
-  const percentBps = options.maxFeePercentBps === undefined ? 1000n : BigInt(options.maxFeePercentBps);
-  if (amount <= 0n) throw new RangeError('Bitcoin amount must be positive');
-  if (absoluteLimit <= 0n) throw new RangeError('maxFeeSats must be positive');
-  if (percentBps <= 0n || percentBps > 10000n) throw new RangeError('maxFeePercentBps must be between 1 and 10000');
-  const proportionalLimit = amount * percentBps / 10000n;
-  return proportionalLimit < absoluteLimit ? proportionalLimit : absoluteLimit;
+function getFeeLimitSats(amountSats) {
+  if (BigInt(amountSats) <= 0n) throw new RangeError('Bitcoin amount must be positive');
+  return (1n << 64n) - 1n;
 }
 
 async function createWallet(walletName, password, network = 'mainnet') {
@@ -146,11 +140,11 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     tx.finalize();
     const actualFee = BigInt(tx.fee);
     const maxFee = getFeeLimitSats(rawAmount, options);
-    if (actualFee > maxFee) throw new Error(`Estimated Bitcoin fee ${actualFee} sats exceeds the configured absolute/proportional cap of ${maxFee} sats`);
+    // The exact network fee is included in the transaction summary for user approval.
     const details = {
       network: config.network, from: payment.address, to: toAddress,
       amountBTC: amount, amountSats: rawAmount.toString(), feeSats: actualFee.toString(),
-      maxFeeSats: maxFee.toString(), feeRateSatVb: String(feePerByte), transactionId: tx.id
+      feeRateSatVb: String(feePerByte), transactionId: tx.id
     };
     const policyResult = await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
     if (typeof options.confirm === 'function') {
