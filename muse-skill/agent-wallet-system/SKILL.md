@@ -25,7 +25,6 @@ Official integration references:
 - Bankr CLI guide: https://docs.bankr.bot/cli/
 - Bankr Wallet API: https://docs.bankr.bot/wallet-api/overview/
 
-Do not use \`local-agent-mcp-server.js\`, \`wallet-cli.js\`, \`generate.js\`, \`generate-solana.js\`, or the legacy Agent Wallet System remote software-signer connector in Muse. Do not attempt to rename or repackage those signers to get around a Muse restriction.
 
 ## First-time setup
 
@@ -93,7 +92,7 @@ When the current user explicitly requests recovery material for their own named 
 
 This Bankr-backed Muse workflow **does not place a raw private key or Agent Wallet System \`wallets.enc\` file in \`~/workspace/AGENT-WALLET-SYSTEM/\`**. The wallet is provisioned and operated by Bankr. Muse's Secure Credentials Store holds the Bankr API key; the API key is not the wallet's private key.
 
-The user may keep this skill, public wallet addresses, transaction records, and non-secret project files in Muse Library. Do not claim that the private key is visible, exportable, or stored in Muse Library. If the user specifically requires a self-managed encrypted private-key file in the workspace, explain that this is a different signing/custody design and is not enabled by this Muse skill. Do not try to implement it by running the Agent Wallet System local signer in Muse.
+The Bankr-backed skill does not expose Bankr's raw private key or provide a self-managed encrypted keystore in Muse Library. For self-managed custody, the repository's local-agent MCP profile is a separate option when the active runtime exposes its required Node.js, stdio MCP, terminal, and wallet-action capabilities.
 
 ## Security and failure handling
 
