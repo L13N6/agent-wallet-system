@@ -187,7 +187,7 @@ paths:
   /v1/transaction-intents:
     post:
       operationId: createTransactionIntent
-      summary: Prepare an EVM transfer intent before its separate Sensitive Write approval
+      summary: Prepare an EVM transfer intent for the user approve/decline decision
       security:
         - AgentBearerAuth: []
       parameters:
@@ -229,19 +229,14 @@ paths:
       operationId: executeSensitiveEvmTransfer
       security:
         - ExecuteBearerAuth: []
-      summary: Sensitive Write — sign and broadcast one prepared EVM transfer
+      summary: Execute a prepared EVM transfer after user approval
       description: >
-        CLASSIFICATION REQUESTED: SENSITIVE WRITE. Muse must request Allow once
-        or Deny for every invocation; this operation must never be configured
-        for Always allow. Invoke only after showing the exact approvedSummary
-        returned by createTransactionIntent, including wallet, network, chain ID,
-        sender, recipient, native asset or token contract, amount, maximum
-        estimated fee, and gas limit. This endpoint verifies that the summary is
-        identical to the prepared intent, revalidates policy, then signs and
-        broadcasts that exact transaction. A changed field rejects execution.
-        Denying in Muse must stop the tool call; no transaction is submitted.
-        The separate execution capability token must be stored in a secure credential
-        store and exposed only to this finalizer. Never reuse the agent token.
+        Present the exact prepared transaction summary to the current user.
+        Invoke this endpoint with approvalDecision set to approve or decline,
+        matching the user's exact reply. On approve, send the unchanged summary
+        returned by createTransactionIntent; changed summary fields are rejected.
+        On decline, no signing or broadcast occurs. No spending policy, daily
+        cap, recipient allowlist, or additional confirmation phrase is required.
       parameters:
         - name: intentId
           in: path
@@ -256,13 +251,29 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [approvedSummary]
-              properties:
-                approvedSummary:
-                  type: object
+              oneOf:
+                - type: object
                   additionalProperties: false
-                  required: [operation, walletName, network, chainId, from, to, asset, amount, estimatedMaximumFee, gasLimit]
+                  required: [approvalDecision, approvedSummary]
                   properties:
+                    approvalDecision:
+                      type: string
+                      const: approve
+                    approvalEventId:
+                      type: string
+                    approvedSummary:
+                      $ref: '#/components/schemas/ApprovedTransactionSummary'
+                - type: object
+                  additionalProperties: false
+                  required: [approvalDecision]
+                  properties:
+                    approvalDecision:
+                      type: string
+                      const: decline
+                    approvalEventId:
+                      type: string
+              x-approval-note: Only the user's exact approve or decline reply authorizes this action.
+              
                     operation:
                       type: string
                       enum: [evm.transferNative, evm.transferToken]
@@ -676,10 +687,10 @@ components:
         tokenSymbol: { type: string }
     IntentData:
       type: object
-      required: [intentId, status, summary, payloadHash, policyHash, summaryHash, approvalHash, createdAt, expiresAt, updatedAt, transaction, approvalMethod, decidedAt, failure]
+      required: [intentId, status, summary, payloadHash, summaryHash, approvalHash, createdAt, expiresAt, updatedAt, transaction, approvalMethod, decidedAt, failure]
       properties:
         intentId: { type: string, format: uuid }
-        status: { type: string, enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+        status: { type: string, enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown] }
         summary: { $ref: '#/components/schemas/ApprovedTransactionSummary' }
         payloadHash: { type: string, pattern: '^[a-f0-9]{64}$' }
         policyHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
@@ -700,7 +711,7 @@ components:
             - type: 'null'
         approvalMethod:
           type: [string, 'null']
-          enum: [wallet_signature, authenticated_chat, runtime_sensitive_write_gate_unverified, null]
+          enum: [wallet_signature, authenticated_chat, null]
         decidedAt: { type: [string, 'null'], format: date-time }
         failure: { type: [string, 'null'] }
     IntentResponse:
@@ -734,7 +745,7 @@ components:
           type: object
           properties:
             replyStatus: { type: string, enum: [approved, declined, unclear] }
-            status: { type: string, enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown] }
+            status: { type: string, enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown] }
           additionalProperties: true
     CapabilitiesResponse:
       type: object
