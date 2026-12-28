@@ -8,7 +8,7 @@ const { Writable } = require('stream');
 
 const STORE_PATH = path.resolve(
   process.env.AGENT_WALLET_STORE ||
-  path.join(__dirname, '.agent-wallet-system', 'wallets.enc')
+  path.join(process.env.AGENT_WALLET_WORKSPACE_DIR || process.cwd(), '.agent-wallet-system', 'wallets.enc')
 );
 const STORE_DIR = path.dirname(STORE_PATH);
 const FORMAT_VERSION = 2;
