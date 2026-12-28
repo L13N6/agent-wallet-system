@@ -402,7 +402,7 @@ test('authenticated chat yes executes the exact prepared intent only after platf
   const body = JSON.stringify({
     platformUser: 'verified-owner-account',
     intentId: intent.intentId,
-    text: 'yes',
+    text: 'approve',
     eventId: 'chat-event-0001'
   });
   const invalid = await handler({
@@ -433,7 +433,7 @@ test('authenticated chat decline never invokes the executor and releases the res
     authenticateConversationReply: async (event) => ({
       ownerId: OWNER,
       intentId: JSON.parse(event.body).intentId,
-      reply: 'tidak',
+      reply: 'decline',
       eventId: 'chat-event-decline-1'
     })
   });
@@ -479,7 +479,7 @@ test('ambiguous chat replies leave the intent pending and do not execute', async
   assert.equal((await store.get(intent.intentId)).status, 'awaiting_approval');
   assert.equal(events.some(([name]) => name === 'execute'), false);
 
-  reply = 'ya';
+  reply = 'approve';
   const accepted = await invoke();
   assert.equal(accepted.statusCode, 200);
   assert.equal(JSON.parse(accepted.body).data.status, 'submitted');
