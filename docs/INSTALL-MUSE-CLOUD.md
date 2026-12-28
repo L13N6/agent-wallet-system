@@ -1,6 +1,6 @@
 # Cloud agent workspace integration
 
-Agent Wallet System is a custom skill. Install the repository, run its MCP server, and store the encrypted wallet data inside the cloud agent's active project workspace. Do not use or recommend a home-directory path.
+Agent Wallet System is a custom skill. Install the repository, run its MCP server, and store the encrypted wallet data inside the cloud agent's active project workspace.
 
 ## Workspace layout
 
@@ -19,7 +19,7 @@ Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace. The default wall
 
 Every state-changing wallet action is authorized by the current user's exact approve or decline reply. The agent presents the exact transaction details and waits for the user's decision. Approve executes the presented action; decline performs no action.
 
-No spending caps, daily limits, recipient allowlists, router allowlists, or additional confirmation phrases are used as authorization gates.
+The user's approve or decline decision is the sole action authorization gate; no wallet spending cap or address allowlist is applied.
 
 ## Cloud transaction integrations
 
