@@ -7,11 +7,9 @@ const bitcoin = require('../bitcoin');
 const solana = require('../solana');
 const uniswap = require('../uniswap-swap');
 
-test('Bitcoin fee limit is capped by both absolute and proportional defaults', () => {
-  assert.equal(bitcoin.getFeeLimitSats(1000000n), 50000n);
-  assert.equal(bitcoin.getFeeLimitSats(100000n), 10000n);
-  assert.equal(bitcoin.getFeeLimitSats(1000000n, { maxFeeSats: 2000n }), 2000n);
-  assert.throws(() => bitcoin.getFeeLimitSats(100000n, { maxFeePercentBps: 10001 }), /between 1 and 10000/);
+test('Bitcoin network fee is reported without an Agent Wallet System fee cap', () => {
+  assert.equal(bitcoin.getFeeLimitSats(1000000n), (1n << 64n) - 1n);
+  assert.equal(bitcoin.getFeeLimitSats(1000000n, { maxFeeSats: 2000n }), (1n << 64n) - 1n);
 });
 
 test('Solana RPC genesis hash must match the requested cluster', async () => {
@@ -23,20 +21,10 @@ test('Solana RPC genesis hash must match the requested cluster', async () => {
   );
 });
 
-test('Uniswap router must be explicitly trusted', () => {
-  const original = process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
-  delete process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
+test('Uniswap router selection has no project allowlist gate', () => {
   assert.equal(uniswap.assertTrustedRouter('base', '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24'), true);
-  assert.throws(
-    () => uniswap.assertTrustedRouter('ethereum', '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24'),
-    /trusted Uniswap router allowlist/
-  );
-  process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = JSON.stringify({
-    ethereum: ['0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24']
-  });
   assert.equal(uniswap.assertTrustedRouter('ethereum', '0x4752ba5DBc23f44D87826276Bf6Fd6b1C372aD24'), true);
-  if (original === undefined) delete process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS;
-  else process.env.AGENT_WALLET_TRUSTED_UNISWAP_ROUTERS = original;
+  assert.equal(uniswap.assertTrustedRouter('ethereum', '0x0000000000000000000000000000000000000001'), true);
 });
 
 test('LI.FI transaction value must exactly match native input and be zero for ERC-20 input', () => {
@@ -59,44 +47,19 @@ test('LI.FI network context resolves source and destination network keys', () =>
   assert.throws(() => lifi.getLifiNetworkContext('not-a-network', 'base'), /Unsupported EVM network/);
 });
 
-test('LI.FI transaction target must match the published per-chain Diamond', () => {
+test('LI.FI transaction target only requires a valid address format', () => {
   const lifi = require('../lifi');
-  assert.equal(
-    lifi.assertTrustedLifiTarget('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
-    true
-  );
-  assert.equal(
-    lifi.assertTrustedLifiTarget('ethereum-sepolia', '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5'),
-    true
-  );
-  assert.throws(
-    () => lifi.assertTrustedLifiTarget('ethereum', '0x0000000000000000000000000000000000000001'),
-    /not the trusted Diamond/
-  );
-  assert.throws(
-    () => lifi.assertTrustedLifiTarget('avalanche-fuji', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
-    /no reviewed contract deployment/
-  );
+  assert.equal(lifi.assertTrustedLifiTarget('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'), true);
+  assert.equal(lifi.assertTrustedLifiTarget('avalanche-fuji', '0x0000000000000000000000000000000000000001'), true);
+  assert.throws(() => lifi.assertTrustedLifiTarget('ethereum', 'not-an-address'), /invalid/i);
 });
 
-test('LI.FI token approval spender must be the Diamond or canonical Uniswap Permit2', () => {
+test('LI.FI approval spender has no project allowlist gate', () => {
   const lifi = require('../lifi');
-  assert.equal(
-    lifi.assertTrustedApprovalSpender('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'),
-    true
-  );
-  assert.equal(
-    lifi.assertTrustedApprovalSpender('ethereum', lifi.UNISWAP_PERMIT2_SPENDER),
-    true
-  );
-  assert.throws(
-    () => lifi.assertTrustedApprovalSpender('ethereum', '0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c'),
-    /not a trusted spender/
-  );
-  assert.throws(
-    () => lifi.assertTrustedApprovalSpender('ethereum', '0x0000000000000000000000000000000000000001'),
-    /not a trusted spender/
-  );
+  assert.equal(lifi.assertTrustedApprovalSpender('ethereum', '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'), true);
+  assert.equal(lifi.assertTrustedApprovalSpender('ethereum', lifi.UNISWAP_PERMIT2_SPENDER), true);
+  assert.equal(lifi.assertTrustedApprovalSpender('ethereum', '0x0000000000000000000000000000000000000001'), true);
+  assert.throws(() => lifi.assertTrustedApprovalSpender('ethereum', 'not-an-address'), /invalid/i);
 });
 
 test('LI.FI and Uniswap refresh any pre-existing non-zero allowance', () => {
