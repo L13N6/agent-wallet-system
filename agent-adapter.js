@@ -21,14 +21,7 @@ const guardrails = require('./guardrails');
  */
 function createEvmIntentCallbacks({ getPassword, allowedWallets, evmModule = evm }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
-  const walletAllowlist = Array.isArray(allowedWallets) && allowedWallets.length > 0
-    ? new Set(allowedWallets)
-    : null;
-
   function assertAllowedWallet(walletName) {
-    if (walletAllowlist && !walletAllowlist.has(walletName)) {
-      throw new Error('Wallet is outside the configured wallet selection');
-    }
     if (typeof walletName !== 'string' || !walletName) throw new Error('A wallet name is required');
   }
 
