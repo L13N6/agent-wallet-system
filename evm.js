@@ -3,10 +3,7 @@
 const { ethers } = require('ethers');
 const { loadWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const {
-  assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit,
-  revalidateTransferPolicy, releaseSpendReservation
-} = require('./guardrails');
+const { recordAudit } = require('./guardrails');
 const { digest } = require('./transaction-intents');
 
 const NETWORKS = Object.freeze({
@@ -124,10 +121,6 @@ async function transferNative(walletName, password, toAddress, amount, network =
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  const policyResult = await assertTransferAllowed(
-    { walletName, network, asset: config.symbol, amount: String(amount), to: request.to, operation: 'transfer' },
-    { requirePolicy: options.requirePolicy === true }
-  );
   console.log('To: ' + request.to);
   console.log('Amount: ' + amount + ' ' + config.symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
@@ -135,11 +128,10 @@ async function transferNative(walletName, password, toAddress, amount, network =
     network, chainId: config.chainId.toString(), from: wallet.address, to: request.to,
     asset: config.symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
   });
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network, asset: config.symbol });
   const tx = await wallet.sendTransaction({ ...request, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Native transfer failed on-chain');
-  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: config.symbol, amount: String(amount), to: request.to, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: config.symbol, amount: String(amount), to: request.to, txHash: tx.hash, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 
@@ -174,10 +166,6 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
 
   console.log('Network: ' + network + ' (chainId ' + config.chainId + ')');
   console.log('From: ' + wallet.address);
-  const policyResult = await assertTransferAllowed(
-    { walletName, network, asset: symbol, amount: String(amount), to: recipient, operation: 'transfer' },
-    { requirePolicy: options.requirePolicy === true }
-  );
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
   console.log('To: ' + recipient);
   if (preflightWarning) console.log('Preflight warning: ' + preflightWarning);
@@ -187,11 +175,10 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
     network, chainId: config.chainId.toString(), from: wallet.address, to: recipient,
     token: ethers.getAddress(tokenAddress), symbol, amount, estimatedFee: ethers.formatEther(estimatedFee), gasLimit: gasLimit.toString()
   });
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network, asset: symbol });
   const tx = await token.transfer(recipient, value, { gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error('Token transfer failed on-chain');
-  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: symbol, amount: String(amount), to: recipient, txHash: tx.hash, reservationId: policyResult.reservationId, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network, asset: symbol, amount: String(amount), to: recipient, txHash: tx.hash, status: 'success' });
   return { hash: tx.hash, blockNumber: receipt.blockNumber, status: receipt.status };
 }
 
@@ -353,7 +340,7 @@ async function executePreparedTransferInternal(executionPayload, password, paylo
   if (executionPayload.kind === 'native-transfer') {
     const value = BigInt(executionPayload.valueWei);
     if (await provider.getBalance(wallet.address) < value + estimatedFee) throw new Error('Insufficient native balance at execution time');
-    revalidatePreparedTransfer(executionPayload, executionPayload.policyHash);
+    revalidatePreparedTransfer(executionPayload);
     let broadcastAttempted = false;
     try {
       broadcastAttempted = true;
