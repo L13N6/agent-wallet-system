@@ -2,111 +2,30 @@
 
 ## Purpose
 
-Remote API Mode exposes the existing Agent Wallet System engine to an agent runtime over HTTPS. It is provider-agnostic: the API belongs to Agent Wallet System, not Bankr, OKX, Supabase, or a particular agent platform.
+Remote API Mode exposes Agent Wallet System to an agent runtime over HTTPS. The remote service owns the encrypted wallet store, while the agent submits transaction requests and receives transaction summaries and results.
 
-The remote service owns the encrypted wallet store and performs signing/broadcasting. The agent receives public wallet information and transaction summaries, never private keys, recovery phrases, the wallet-store password, decrypted wallet objects, or execution payloads.
+The cloud agent's skill and related working files remain in its active project workspace. The remote service stores its wallet files in the workspace or mounted project data directory selected for that deployment. Do not use a home-directory path for the custom skill or tell a cloud agent to use one.
 
-Remote API Mode does not replace Local Agent Mode. Both use the same wallet engine and policy modules, with separate runtime adapters.
+## Components
 
-## Existing components
+- agent-api.js: read-only wallet, balance, portfolio, audit, and token inspection routes.
+- transaction-api.js: transaction intent preparation and execution routes.
+- transaction-intents.js: user approve/decline decision handling, transaction summary integrity, idempotency, and ambiguous-broadcast status.
+- agent-adapter.js: credential retrieval and EVM transaction callbacks.
+- remote-api.js: framework-neutral HTTP router.
 
-- `agent-api.js`: bearer-authenticated, read-only wallet, balance, portfolio, audit, policy, and token-inspection routes.
-- `transaction-api.js`: transaction intent creation/status and final execution routes, plus separate owner-approval handlers.
-- `transaction-intents.js`: expiring intents, idempotency, immutable payload/summary hashes, atomic state transitions, policy revalidation, reservation release, and ambiguous-broadcast handling.
-- `agent-adapter.js` / `createEvmIntentCallbacks()`: trusted backend password retrieval and callbacks into the existing EVM transaction engine.
-- `createDynamoDbIntentStore()`: durable transaction-intent persistence. It stores intent state only; it does not replace encrypted wallet storage, policy, or audit persistence.
-- `remote-api.js`: framework-neutral HTTP router composing read, transaction, and optional owner-approval handlers.
+## Authorization
 
-## API composition
+For each wallet-changing action, show the exact prepared transaction summary to the user and wait for the exact reply approve or decline. Approve continues with that exact payload; decline performs no execution.
 
-Create the handlers inside the trusted server runtime:
+The API does not apply spending caps, daily caps, recipient allowlists, or wallet allowlists as action authorization gates. The deployment supplies the current user's approve/decline decision to the transaction-intent service.
 
-```js
-const {
-  createAgentApiHandler,
-  createAgentTransactionHandler,
-  createRemoteApiHandler
-} = require('./index');
+## Workspace and credentials
 
-const readHandler = createAgentApiHandler({
-  adapter: readOnlyWalletAdapter,
-  bearerToken: await secretProvider.getReadApiToken()
-});
+Keep the installed custom skill in the agent's active project workspace. The default encrypted wallet store path is .agent-wallet-system/wallets.enc beneath the project. Set AGENT_WALLET_WORKSPACE_DIR or AGENT_WALLET_STORE to a directory within the deployment's project workspace or mounted project data directory.
 
-const agentTransactionHandler = createAgentTransactionHandler({
-  service: transactionIntentService,
-  bearerToken: await secretProvider.getAgentApiToken(),
-  executeBearerToken: await secretProvider.getExecuteCapabilityToken(),
-  agentIdentity: 'agent-runtime-01'
-});
+For cloud/headless operation, retrieve the wallet-store password from the deployment's credential provider and inject it into the wallet process. The credential must remain in runtime credential storage and must not be written to the skill source.
 
-exports.handler = createRemoteApiHandler({
-  readHandler,
-  agentTransactionHandler,
-  ownerApprovalHandler
-});
-```
+## Current implementation scope
 
-This is composition guidance, not a turnkey deployment. The application must inject the secret provider, durable intent store, transaction callbacks, owner identity provider (if used), RPC configuration, and persistent paths.
-
-## Credential boundaries
-
-Use separate high-entropy credentials:
-
-| Credential | Allowed purpose |
-|---|---|
-| Read API token | Read-only wallet and portfolio endpoints |
-| Agent API token | Create transaction intents and read their status |
-| Execute capability token | Invoke the transaction finalizer only |
-| Owner identity/approval credential | Approve or decline through the separately deployed owner handler |
-
-The agent and execute tokens must be different. The execute capability token is not a cryptographic approval receipt. It is a narrowly scoped backend capability: the agent token cannot use it, and the execute token cannot create or inspect intents. Protect each token in a secure credential store or server-side secret manager. Never place credentials in prompts, query strings, source code, logs, or wallet records.
-
-The owner handler uses a separate `authenticateOwner(event)` integration. The agent bearer token must never be accepted as owner identity. An authenticated conversation-reply adapter must validate the platform's original signed webhook/session assertion, check freshness/replay, and bind the reply to the exact owner, conversation, and pending intent. A plain model-generated reply is not an approval proof.
-
-## Transaction lifecycle
-
-Current remote write support covers EVM native-asset and ERC-20 transfers:
-
-1. The agent submits a typed transfer request with a fresh `Idempotency-Key`.
-2. The backend validates wallet/network allowlists, exact amounts, token contract, balance, transaction simulation, maximum fee, spending policy, and reservation requirements.
-3. The backend creates a short-lived intent and returns a safe summary. No signing or broadcast occurs.
-4. The host runtime displays the exact wallet, network, chain ID, sender, recipient, asset/token, amount, fee cap, and gas limit, then obtains its required approval.
-5. The runtime invokes the finalizer with the exact unchanged summary using the separate execution capability.
-6. The backend checks the summary commitment, payload hash, expiry, one-time state transition, and current policy before signing and broadcasting the immutable prepared payload.
-
-A changed transaction detail requires a new intent and approval. Decline, expiry, policy change, and known pre-broadcast failure release the reservation. An ambiguous broadcast result becomes `execution_unknown`; reconcile chain state before any retry.
-
-The existing finalizer can record `approvalMethod=runtime_sensitive_write_gate_unverified` when that integration path is selected. This is an audit label, **not a cryptographically verified Sentinel receipt**. A platform must enforce its own approval gate before calling the finalizer. For any runtime where approval cannot be independently established, use an authenticated owner approval mechanism instead.
-
-## Supported scope and limitations
-
-| Capability | Current Remote API Mode |
-|---|---|
-| Wallet metadata, public addresses | Implemented |
-| EVM, Solana, Sui, Bitcoin balance reads | Implemented through read adapter |
-| Portfolio, audit, policy, token inspection | Implemented through read adapter |
-| EVM native transfer with intent/approval | Implemented |
-| EVM ERC-20 transfer with intent/approval | Implemented |
-| Remote Solana/Sui/Bitcoin signing | Not implemented |
-| Remote swaps and bridges | Not implemented |
-| Receipt polling/reconciliation endpoint | Not implemented |
-| Multi-tenant isolation and distributed rate limiting | Deployment responsibilities |
-| One-command cloud deployment | Not included |
-
-Remote signing currently uses the existing encrypted software keystore. It is **not TEE/MPC**. During signing, the trusted backend process and its secret provider can access decrypted key material. Operate it on a separately administered host, restrict administrative access, and keep wallet balances limited.
-
-## Deployment requirements
-
-- HTTPS endpoint and network ingress restrictions.
-- Separate read, agent, execute, and owner credentials.
-- Trusted server-side secret provider for the wallet-store password; it must never return the password to the agent.
-- Persistent, access-controlled storage for `wallets.enc`, policy, audit data, and wallet state. Do not use ephemeral serverless `/tmp` as the active wallet store.
-- Durable intent store with atomic conditional transitions. The DynamoDB adapter requires string `pk` and `sk` keys and a numeric TTL attribute.
-- Restrictive cloud runtime identity, rate limits, WAF/API gateway controls, monitoring, backup/restore tests, and testnet validation.
-
-The repository supplies reusable handlers and contracts, not a turnkey infrastructure package. Validate concurrent access and file-lock behavior on the target storage before production use.
-
-## Muse compatibility
-
-The Muse account assessed during the earlier project review reported that custom stored-balance wallet execution was excluded for that account at that time, including calls routed through third-party REST APIs, MCP, Supabase, or remote signers. This is a record of that account assessment, not a project-wide prohibition. Check the active account/runtime for currently exposed integration and approval capabilities before selecting a connection path. The API is reusable with any runtime that permits the operation.
+Remote transaction-intent execution currently implements EVM native-asset and ERC-20 transfers. Read adapters support EVM, Solana, Sui, and Bitcoin. Remote Solana, Sui, Bitcoin execution, swaps, and bridges require corresponding remote execution callbacks. The repository includes reusable handlers and contracts, not hosted infrastructure.
