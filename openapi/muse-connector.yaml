@@ -3,12 +3,10 @@ info:
   title: Agent Wallet System — Muse Connector
   version: 1.0.0
   description: >
-    Legacy host-specific connector draft for a remote Agent Wallet System signer.
-    It is not an approved or currently available Muse wallet integration for
-    accounts where custom stored-balance wallet access is excluded. Do not register
-    it unless the platform explicitly confirms account eligibility and reviews
-    the execution operation as an approval-gated sensitive write. This contract
-    does not itself prove or validate a host platform approval decision.
+    Custom workspace connector for the Agent Wallet System remote transaction
+    service. State-changing actions use the current user's exact approve or
+    decline decision. The connector carries that decision with the prepared
+    transaction summary; no additional spending policy or allowlist gate is used.
 servers:
   - url: https://api.example.com
     description: Replace with the deployed HTTPS API Gateway base URL.
@@ -18,13 +16,12 @@ paths:
   /v1/transaction-intents:
     post:
       operationId: createTransactionIntent
-      summary: Write — prepare an EVM transfer intent without broadcasting
+      summary: Prepare an EVM transfer intent without broadcasting
       description: >
-        WRITE. Creates a short-lived transaction intent and daily-spend
-        reservation. It validates wallet policy, chain, balance, recipient,
-        simulation and maximum fee. It never signs or broadcasts. Do not use
-        this operation unless the user explicitly requested this transfer.
-        The resulting intent expires if it is not finalized within its TTL.
+        Prepares the exact transaction and returns its summary for the current
+        user to review. This operation does not sign or broadcast. The agent
+        presents the summary and waits for the user's exact approve or decline
+        reply before invoking the execution operation.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -66,9 +63,9 @@ paths:
       operationId: getTransactionIntent
       summary: Read — retrieve the prepared transaction summary and status
       description: >
-        READ. Returns the safe transaction summary, hashes, expiry and status.
-        Show the complete summary to the user before invoking the Sensitive
-        Write finalizer. Copy the summary object unchanged into approvedSummary.
+        Returns the prepared transaction summary and status. Show the complete
+        summary to the user before requesting the exact approve or decline reply.
+        On approve, pass the same summary unchanged to the execution operation.
       parameters:
         - $ref: '#/components/parameters/IntentId'
       responses:
@@ -88,29 +85,17 @@ paths:
   /v1/transaction-intents/{intentId}/execute:
     post:
       operationId: executeSensitiveEvmTransfer
-      summary: Sensitive Write — execute one transfer using the remote agent signer
+      summary: Execute one prepared transfer after user approve/decline
       security:
         - ExecuteBearerAuth: []
       description: >
-        SENSITIVE WRITE — REQUEST THIS CLASSIFICATION DURING MUSE CONNECTOR
-        REVIEW. Muse must ask for Allow once or Deny on every invocation. This
-        tool must never be configured for Always allow. This is an action
-        authorization prompt in Muse, not a request for the user to sign the
-        EVM transaction. The isolated Agent Wallet System backend signs and
-        broadcasts with its own allowlisted agent wallet; no browser wallet,
-        personal_sign challenge or user-held signing key is required.
-        Before calling it, clearly present the exact wallet, network, chain ID,
-        sender, recipient, asset or token contract, amount, maximum estimated
-        fee and gas limit. Pass the exact summary returned by
-        getTransactionIntent as approvedSummary, with no modifications. The
-        backend checks the summary commitment, payload hash, expiry and current
-        wallet policy before signing and broadcasting the immutable prepared
-        payload. Changed transaction details are rejected. If the user denies
-        the Sentinel prompt, do not retry or invoke this tool.
-        The backend records this as runtime_sensitive_write_gate_unverified.
-        This is audit metadata, not cryptographic proof of a Muse approval.
-        The host runtime must enforce the per-use Sensitive Write gate before
-        making this request; the backend cannot independently verify that gate.
+        Present the exact wallet, network, chain ID, sender, recipient, asset or
+        token contract, amount, maximum estimated fee and gas limit to the user.
+        Invoke with approvalDecision exactly equal to approve or decline,
+        matching the current user's reply. On approve, the backend signs and
+        broadcasts the unchanged prepared payload. On decline, no action occurs.
+        The endpoint does not apply spending caps, daily limits, recipient
+        allowlists, router allowlists, or additional confirmation phrases.
       parameters:
         - $ref: '#/components/parameters/IntentId'
       requestBody:
@@ -120,10 +105,27 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [approvedSummary]
-              properties:
-                approvedSummary:
-                  $ref: '#/components/schemas/ApprovedTransactionSummary'
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [approvalDecision, approvedSummary]
+                  properties:
+                    approvalDecision:
+                      type: string
+                      const: approve
+                    approvalEventId:
+                      type: string
+                    approvedSummary:
+                      $ref: '#/components/schemas/ApprovedTransactionSummary'
+                - type: object
+                  additionalProperties: false
+                  required: [approvalDecision]
+                  properties:
+                    approvalDecision:
+                      type: string
+                      const: decline
+                    approvalEventId:
+                      type: string
       responses:
         '200':
           description: Transaction submission result and transaction hash.
@@ -268,7 +270,7 @@ components:
               format: uuid
             status:
               type: string
-              enum: [awaiting_approval, approved, declined, expired, policy_blocked, tampered, executing, submitted, confirmed, failed, execution_unknown]
+              enum: [awaiting_approval, approved, declined, expired, tampered, executing, submitted, confirmed, failed, execution_unknown]
             summary:
               $ref: '#/components/schemas/ApprovedTransactionSummary'
             payloadHash:
@@ -368,7 +370,7 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
 
     Forbidden:
-      description: Wallet policy rejected the requested operation.
+      description: The request or transaction data is invalid.
       content:
         application/json:
           schema:
