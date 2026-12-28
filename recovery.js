@@ -8,8 +8,8 @@ async function main() {
   if (!name) throw new Error('Usage: node recovery.js <wallet-name>');
   const password = await ask('Wallet-store password: ', true);
   const wallet = loadWallet(name, password);
-  if (await ask('This will display secret recovery material in this terminal. Type "EXPORT RECOVERY": ') !== 'EXPORT RECOVERY') {
-    throw new Error('Recovery export cancelled');
+  if (await ask('Type approve or decline to display this wallet recovery material: ') !== 'approve') {
+    throw new Error('User declined recovery export');
   }
 
   if (wallet.chain === 'evm') {
