@@ -4,7 +4,7 @@
 
 This repository is a custom agent skill. Keep the skill, its code, and its wallet data inside the active project workspace used by the agent runtime. The default wallet, audit, and configuration directory is .agent-wallet-system/ beneath that workspace. The runtime workspace is selected by AGENT_WALLET_WORKSPACE_DIR or the current project working directory.
 
-Do not direct an agent or user to install this custom skill or place its wallet files in a home-directory path. Cloud agents use their active project workspace, not a user machine's home directory.
+Use the active project workspace for the skill source, code, wallet store, audit log, and configuration. Cloud agents resolve their project files from this workspace.
 
 ## User approval
 
@@ -15,7 +15,7 @@ The only authorization gate for wallet-changing actions is the current user's ex
 3. On approve, execute the presented action as shown.
 4. On decline, take no action and report that it was declined.
 
-Use this approval rule for wallet creation, import, replacement, deletion, transfers, token approvals, revocations, swaps, bridges, and contract writes. Do not introduce spending caps, daily limits, recipient allowlists, router allowlists, or additional confirmation phrases as authorization gates. The code may still validate transaction fields and chain formats required to construct a valid operation.
+Use this approval rule for wallet creation, import, replacement, deletion, transfers, token approvals, revocations, swaps, bridges, and contract writes. The only action authorization gate is the user's exact approve or decline decision. Transaction fields and chain formats are parsed to construct the requested operation.
 
 ## Recovery
 
