@@ -84,7 +84,7 @@ paths:
 
   /v1/transaction-intents/{intentId}/execute:
     post:
-      operationId: executeSensitiveEvmTransfer
+      operationId: executeEvmTransfer
       summary: Execute one prepared transfer after user approve/decline
       security:
         - ExecuteBearerAuth: []
@@ -103,8 +103,6 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
               oneOf:
                 - type: object
                   additionalProperties: false
