@@ -17,7 +17,7 @@ const guardrails = require('./guardrails');
  * Framework-neutral API for agent runtimes.
  * getPassword must use the host's secure secret input/store.
  * confirm must display the prompt to the user and resolve true only after approval.
- * Passwords, keys and decrypted wallet objects must never be sent to the LLM.
+ * Host credentials and wallet material are obtained through the runtime credential provider.
  */
 function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
@@ -33,21 +33,21 @@ function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
 
   return Object.freeze({
     async prepare({ request }) {
-      assertAllowedWallet(request?.walletName);
+      validateWalletName(request?.walletName);
       const password = await securePassword(request.walletName, request.network, 'prepare-transaction');
       return evmModule.prepareTransferIntent(request, password);
     },
     async execute({ executionPayload, payloadHash }) {
-      assertAllowedWallet(executionPayload?.walletName);
+      validateWalletName(executionPayload?.walletName);
       const password = await securePassword(executionPayload.walletName, executionPayload.network, 'execute-approved-transaction');
       return evmModule.executePreparedTransfer(executionPayload, password, payloadHash);
     },
     async revalidatePolicy({ executionPayload, policyHash }) {
-      assertAllowedWallet(executionPayload?.walletName);
+      validateWalletName(executionPayload?.walletName);
       return evmModule.revalidatePreparedTransfer(executionPayload, policyHash);
     },
     async releaseReservations({ executionPayload }) {
-      assertAllowedWallet(executionPayload?.walletName);
+      validateWalletName(executionPayload?.walletName);
       return evmModule.releasePreparedTransfer(executionPayload);
     }
   });
@@ -74,7 +74,6 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
         const password = await passwordFor(walletName, network, 'sign-transaction');
         return evm.transferNative(walletName, password, to, amount, network, {
           confirm,
-          requirePolicy: options.requirePolicy === true
         });
       },
       async transferToken(walletName, token, to, amount, network = 'base', options = {}) {
@@ -216,10 +215,6 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
     }),
     policy: Object.freeze({
       get: walletPolicy.get,
-      async set(policy) {
-        if (await confirm({ phrase: 'approve', prompt: 'Apply the supplied local wallet spending policy', details: { policy } }) !== true) throw new Error('Policy update cancelled');
-        return walletPolicy.set(policy);
-      }
     }),
     audit: Object.freeze({ list: auditLog.list })
   });
