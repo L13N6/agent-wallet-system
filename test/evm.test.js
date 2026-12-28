@@ -62,6 +62,6 @@ test('EVM intent callbacks fetch credentials separately for prepare and approved
   await callbacks.prepare({ request: { walletName: 'main', network: 'ethereum-sepolia' } });
   await callbacks.execute({ executionPayload: { walletName: 'main', network: 'ethereum-sepolia' }, payloadHash: 'sha256' });
   assert.deepEqual(calls.filter(([name]) => name === 'credential').map((x) => x[2]), [
-    'prepare-cloud-transaction', 'execute-approved-transaction'
+    'prepare-transaction', 'execute-approved-transaction'
   ]);
 });
