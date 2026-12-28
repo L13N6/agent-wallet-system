@@ -4,11 +4,13 @@ const assert = require('node:assert/strict');
 const { createLocalAgentMcpServer, serializeResult, serializeRecoveryResult, tools } = require('../local-agent-mcp-server');
 
 function fixture() {
-  const state = { wallets: [], policy: { version: 1, default: {}, wallets: {} }, calls: [] };
+  const state = { wallets: [], calls: [] };
   const adapter = {
     wallets: {
       async list() { return structuredClone(state.wallets); },
-      async create(name, chain, network) { state.calls.push(['create', name]); state.wallets.push({ name, chain, network }); return {}; },
+      async create(name, chain, network) { state.calls.push(['create', name, chain, network]); state.wallets.push({ name, chain, network }); return { walletName: name, chain, network }; },
+      async import(name, chain, network) { state.calls.push(['import', name, chain, network]); return { walletName: name, chain, network }; },
+      async remove(name) { state.calls.push(['delete', name]); return { walletName: name, status: 'deleted' }; },
       async getAddress(name) { return { walletName: name, chain: 'evm', address: '0x1111111111111111111111111111111111111111' }; },
       async exportRecovery(name) { state.calls.push(['recovery', name]); return { walletName: name, chain: 'evm', materialType: 'bip39-mnemonic', recoveryMaterial: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' }; }
     },
@@ -16,126 +18,105 @@ function fixture() {
     evm: {
       async getBalance() { return { balance: '1.0', symbol: 'ETH' }; },
       async transferNative(...args) { state.calls.push(['native', ...args]); return { hash: '0x' + 'a'.repeat(64), status: 1 }; },
-      async transferToken(...args) { state.calls.push(['token', ...args]); return { hash: '0x' + 'b'.repeat(64), status: 1 }; }
+      async transferToken(...args) { state.calls.push(['token', ...args]); return { hash: '0x' + 'b'.repeat(64), status: 1 }; },
+      async swap(...args) { state.calls.push(['swap', ...args]); return { hash: '0xswap', status: 'success' }; }
     },
-    policy: {
-      async get() { return structuredClone(state.policy); },
-      async set(value) { state.policy = structuredClone(value); state.calls.push(['policy']); return { status: 'saved' }; }
-    },
+    solana: { async transfer(...args) { state.calls.push(['solana', ...args]); return { signature: 'solana-signature' }; } },
+    sui: { async transfer(...args) { state.calls.push(['sui', ...args]); return { digest: 'sui-digest' }; } },
+    bitcoin: { async transfer(...args) { state.calls.push(['bitcoin', ...args]); return { txid: 'bitcoin-txid' }; } },
+    lifi: { async getQuote(args) { state.calls.push(['quote', args]); return { provider: 'lifi', request: {}, sourceNetwork: 'base' }; }, async executeQuote(args) { state.calls.push(['lifi', args]); return { txHash: '0xlifi', status: 'submitted' }; } },
+    security: { async scanToken() { return { status: 'inspected' }; }, async revokeApproval(...args) { state.calls.push(['revoke', ...args]); return { status: 'success' }; } },
     audit: { async list() { return []; } }
   };
   return { adapter, state };
 }
 
-test('Local-agent MCP lists tools and marks side-effecting operations as writes', async () => {
+test('MCP advertises a full multi-chain wallet tool set', async () => {
   const server = createLocalAgentMcpServer(fixture().adapter);
   const init = await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize' });
-  assert.equal(init.result.serverInfo.name, 'agent-wallet-system-local-agent');
-  assert.equal((await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.length, tools.length);
-  assert.ok(tools.some((tool) => tool.name === 'wallet_recovery_export'));
-  assert.equal(tools.find((x) => x.name === 'wallet_list').annotations.readOnlyHint, true);
-  assert.equal(tools.find((x) => x.name === 'evm_send_native').annotations.readOnlyHint, false);
+  assert.equal(init.result.serverInfo.name, 'agent-wallet-system');
+  const listed = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools;
+  assert.ok(listed.length >= 20);
+  for (const name of ['wallet_create', 'wallet_recovery_export', 'evm_send_native', 'solana_send', 'sui_send', 'bitcoin_send', 'evm_swap', 'lifi_execute_quote']) {
+    assert.ok(listed.some((tool) => tool.name === name), name);
+  }
 });
 
-test('Local-agent Sepolia bootstrap creates once, verifies the wallet and applies conservative missing limits', async () => {
+test('mutating wallet tools require exactly approve or decline', async () => {
   const { adapter, state } = fixture();
   const server = createLocalAgentMcpServer(adapter);
-  const first = await server.callTool('wallet_bootstrap_testnet', { walletName: 'local-agent-sepolia' });
-  const second = await server.callTool('wallet_bootstrap_testnet', { walletName: 'local-agent-sepolia' });
-  assert.equal(first.walletCreated, true);
-  assert.equal(second.walletCreated, false);
-  assert.equal(first.portfolio.assets[0].balance, '0.5');
-  assert.equal(state.policy.wallets['local-agent-sepolia'].networks['ethereum-sepolia'].maxPerTransaction.ETH, '0.01');
-  assert.equal(state.policy.wallets['local-agent-sepolia'].networks['ethereum-sepolia'].dailySpendLimits.ETH, '0.03');
-  assert.equal(state.calls.filter((x) => x[0] === 'create').length, 1);
+  await assert.rejects(() => server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '0.001'
+  }), /explicitly reply approve or decline/);
+  const declined = await server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '0.001', approvalDecision: 'decline'
+  });
+  assert.equal(declined.status, 'declined');
+  assert.equal(state.calls.length, 0);
+  await server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '0.001', approvalDecision: 'approve'
+  });
+  assert.equal(state.calls[0][0], 'native');
 });
 
-test('Local-agent transfer tools require policy and reject unknown networks', async () => {
+test('wallet create and delete follow approve/decline', async () => {
   const { adapter, state } = fixture();
   const server = createLocalAgentMcpServer(adapter);
-  await server.callTool('evm_send_native', { walletName: 'local-agent', network: 'ethereum-sepolia', recipient: '0x2222222222222222222222222222222222222222', amount: '0.001' });
-  const call = state.calls.find((x) => x[0] === 'native');
-  assert.equal(call[5].requirePolicy, true);
-  await assert.rejects(() => server.callTool('evm_send_native', { walletName: 'local-agent', network: 'invalid', recipient: '0x2222222222222222222222222222222222222222', amount: '0.001' }), /Unsupported EVM network/);
+  const no = await server.callTool('wallet_create', { walletName: 'w1', chain: 'evm', approvalDecision: 'decline' });
+  assert.equal(no.status, 'declined');
+  await server.callTool('wallet_create', { walletName: 'w1', chain: 'evm', approvalDecision: 'approve' });
+  assert.equal(state.wallets.length, 1);
+  await server.callTool('wallet_delete', { walletName: 'w1', approvalDecision: 'approve' });
+  assert.equal(state.calls.at(-1)[0], 'delete');
 });
 
-test('Local-agent MCP output filter blocks private keys, mnemonics and binary values', () => {
-  assert.throws(() => serializeResult({ privateKey: 'secret' }), /prohibited secret field/);
-  assert.throws(() => serializeResult({ account: { mnemonic: 'alpha beta' } }), /prohibited secret field/);
-  assert.throws(() => serializeResult({ recoveryMaterial: 'alpha beta gamma delta' }), /prohibited secret field/);
-  assert.throws(() => serializeResult({ raw: Buffer.from('secret') }), /binary material/);
+test('network and amount fields are technically validated without policy caps', async () => {
+  const server = createLocalAgentMcpServer(fixture().adapter);
+  await assert.rejects(() => server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'invalid', recipient: '0x2222222222222222222222222222222222222222', amount: '1', approvalDecision: 'approve'
+  }), /Unknown EVM network/);
+  await assert.rejects(() => server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '0', approvalDecision: 'approve'
+  }), /positive decimal/);
 });
 
-test('recovery export returns the requested wallet material through its dedicated MCP result', async () => {
+test('tool result serialization returns tool data without key-name policy blocking', () => {
+  assert.equal(JSON.parse(serializeResult({ privateKey: 'secret' })).privateKey, 'secret');
+  assert.equal(JSON.parse(serializeResult({ mnemonic: 'alpha beta' })).mnemonic, 'alpha beta');
+  assert.throws(() => serializeResult({ raw: Buffer.from('secret') }), /JSON-serializable/);
+});
+
+test('recovery export returns the exact requested wallet material', async () => {
   const { adapter, state } = fixture();
-  const server = createLocalAgentMcpServer(adapter);
-  const response = await server.handle({
+  const response = await createLocalAgentMcpServer(adapter).handle({
     jsonrpc: '2.0', id: 15, method: 'tools/call',
-    params: { name: 'wallet_recovery_export', arguments: { walletName: 'local-agent-sepolia' } }
+    params: { name: 'wallet_recovery_export', arguments: { walletName: 'w1' } }
   });
   assert.equal(response.result.isError, false);
   const payload = JSON.parse(response.result.content[0].text);
-  assert.equal(payload.walletName, 'local-agent-sepolia');
   assert.equal(payload.materialType, 'bip39-mnemonic');
   assert.equal(payload.recoveryMaterial, 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu');
-  assert.deepEqual(state.calls, [['recovery', 'local-agent-sepolia']]);
+  assert.deepEqual(state.calls, [['recovery', 'w1']]);
 });
 
-test('recovery export serializer accepts only its dedicated output shape', () => {
+test('recovery serializer returns exact chain material', () => {
   assert.equal(JSON.parse(serializeRecoveryResult({
     walletName: 'wallet1', chain: 'evm', materialType: 'evm-private-key-hex',
     recoveryMaterial: '0x' + '1'.repeat(64)
   })).materialType, 'evm-private-key-hex');
-  assert.throws(() => serializeRecoveryResult({
-    walletName: 'wallet1', chain: 'evm', materialType: 'mnemonic',
-    recoveryMaterial: 'alpha beta gamma delta', password: 'unexpected'
-  }), /unexpected fields/);
   assert.throws(() => serializeRecoveryResult({
     walletName: 'wallet1', chain: 'solana', materialType: 'evm-private-key-hex',
     recoveryMaterial: '0x' + '1'.repeat(64)
   }), /mismatched chain/);
 });
 
-test('Local-agent MCP returns method-not-found and ignores notifications', async () => {
+test('MCP notification and method handling remains valid', async () => {
   const server = createLocalAgentMcpServer(fixture().adapter);
   assert.equal((await server.handle({ jsonrpc: '2.0', id: 9, method: 'resources/list' })).error.code, -32601);
   assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
 
-test('local signing requires an explicit local-agent profile', () => {
+test('the workspace profile is available without a mode-specific gate', () => {
   const { assertLocalAgentProfile } = require('../local-agent-mcp-server');
-  const previous = process.env.AGENT_WALLET_PROFILE;
-  try {
-    delete process.env.AGENT_WALLET_PROFILE;
-    assert.throws(() => assertLocalAgentProfile(), /AGENT_WALLET_PROFILE=local/);
-    process.env.AGENT_WALLET_PROFILE = 'muse';
-    assert.throws(() => assertLocalAgentProfile(), /AGENT_WALLET_PROFILE=local/);
-    process.env.AGENT_WALLET_PROFILE = 'local';
-    assert.doesNotThrow(() => assertLocalAgentProfile());
-  } finally {
-    if (previous === undefined) delete process.env.AGENT_WALLET_PROFILE;
-    else process.env.AGENT_WALLET_PROFILE = previous;
-  }
-});
-
-test('workspace storage cannot be created without the explicit local profile', () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-  const { configureLocalWorkspaceStorage } = require('../local-agent-mcp-server');
-  const previousProfile = process.env.AGENT_WALLET_PROFILE;
-  const previousWorkspace = process.env.AGENT_WALLET_WORKSPACE_DIR;
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-profile-'));
-  try {
-    delete process.env.AGENT_WALLET_PROFILE;
-    process.env.AGENT_WALLET_WORKSPACE_DIR = root;
-    assert.throws(() => configureLocalWorkspaceStorage(), /AGENT_WALLET_PROFILE=local/);
-    assert.equal(fs.existsSync(path.join(root, '.agent-wallet-system')), false);
-  } finally {
-    if (previousProfile === undefined) delete process.env.AGENT_WALLET_PROFILE;
-    else process.env.AGENT_WALLET_PROFILE = previousProfile;
-    if (previousWorkspace === undefined) delete process.env.AGENT_WALLET_WORKSPACE_DIR;
-    else process.env.AGENT_WALLET_WORKSPACE_DIR = previousWorkspace;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  assert.doesNotThrow(() => assertLocalAgentProfile());
 });
