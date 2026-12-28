@@ -1,36 +1,48 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createMuseMcpServer, MESSAGE, tools } = require('../muse-mcp-server');
+const { createMuseMcpServer, tools } = require('../muse-mcp-server');
 
-test('Muse profile exposes no local wallet tools', async () => {
-  const server = createMuseMcpServer();
+function fixture() {
+  const calls = [];
+  return {
+    calls,
+    wallets: {
+      async list() { return []; },
+      async exportRecovery(walletName) { return { walletName, chain: 'evm', materialType: 'evm-private-key-hex', recoveryMaterial: '0x' + '1'.repeat(64) }; }
+    },
+    evm: {
+      async transferNative(...args) { calls.push(args); return { txHash: '0xtx', status: 'submitted' }; }
+    }
+  };
+}
+
+test('Muse exposes the Agent Wallet System workspace wallet tools', async () => {
+  const adapter = fixture();
+  const server = createMuseMcpServer(adapter);
   const initialized = await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize' });
-  assert.equal(initialized.result.serverInfo.name, 'agent-wallet-system-muse-guard');
-  const listed = await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.deepEqual(listed.result.tools, []);
-  assert.deepEqual(tools, []);
+  assert.equal(initialized.result.serverInfo.name, 'agent-wallet-system');
+  const listed = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools;
+  assert.deepEqual(listed, tools);
+  assert.ok(listed.some((tool) => tool.name === 'wallet_recovery_export'));
+  assert.ok(listed.some((tool) => tool.name === 'evm_send_native'));
 });
 
-test('Muse profile fails closed when a local signer tool is requested', async () => {
-  const server = createMuseMcpServer();
-  const response = await server.handle({
-    jsonrpc: '2.0', id: 3, method: 'tools/call',
-    params: { name: 'evm_send_native', arguments: { walletName: 'test', amount: '1' } }
+test('Muse writes require the user's exact approve/decline decision', async () => {
+  const adapter = fixture();
+  const server = createMuseMcpServer(adapter);
+  const decline = await server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '1', approvalDecision: 'decline'
   });
-  assert.equal(response.result.isError, true);
-  assert.match(response.result.content[0].text, /signerless/);
-  assert.match(response.result.content[0].text, /TEE\/MPC signer/);
+  assert.equal(decline.status, 'declined');
+  assert.equal(adapter.calls.length, 0);
+  await server.callTool('evm_send_native', {
+    walletName: 'w1', network: 'base', recipient: '0x2222222222222222222222222222222222222222', amount: '1', approvalDecision: 'approve'
+  });
+  assert.equal(adapter.calls.length, 1);
 });
 
-test('Muse guard has no wallet-store or agent-adapter dependency', () => {
-  const source = require('node:fs').readFileSync(require.resolve('../muse-mcp-server'), 'utf8');
-  assert.doesNotMatch(source, /require\(['"]\.\/wallet-store['"]\)/);
-  assert.doesNotMatch(source, /require\(['"]\.\/agent-adapter['"]\)/);
-  assert.match(MESSAGE, /outside the Muse workspace/);
-});
-
-test('Muse guard ignores MCP notifications', async () => {
-  const server = createMuseMcpServer();
+test('Muse MCP ignores MCP notifications', async () => {
+  const server = createMuseMcpServer(fixture());
   assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
