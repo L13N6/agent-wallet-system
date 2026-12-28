@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const path = require('path');
 
 function getDataPath(envName, fallback) {
-  return path.resolve(process.env[envName] || path.join(__dirname, '.agent-wallet-system', fallback));
+  return path.resolve(process.env[envName] || path.join(process.env.AGENT_WALLET_WORKSPACE_DIR || process.cwd(), '.agent-wallet-system', fallback));
 }
 
 function ensurePrivateDirectory(filePath) {
