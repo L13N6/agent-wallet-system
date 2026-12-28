@@ -19,9 +19,9 @@ const guardrails = require('./guardrails');
  * confirm must display the prompt to the user and resolve true only after approval.
  * Passwords, keys and decrypted wallet objects must never be sent to the LLM.
  */
-function createEvmIntentCallbacks({ getPassword, allowedWallets, evmModule = evm }) {
+function createEvmIntentCallbacks({ getPassword, evmModule = evm }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
-  function assertAllowedWallet(walletName) {
+  function validateWalletName(walletName) {
     if (typeof walletName !== 'string' || !walletName) throw new Error('A wallet name is required');
   }
 
@@ -179,7 +179,7 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
         const secret = await getImportSecret({ walletName, chain, network, purpose: 'import-wallet' });
         if (typeof secret !== 'string' || secret.trim().length === 0) throw new Error('Secure import-secret provider returned no secret');
         const password = await passwordFor(walletName, network, 'import-wallet');
-        if (await confirm({ phrase: 'IMPORT WALLET', prompt: 'Import the supplied ' + chain + ' recovery material into the encrypted wallet store', details: { walletName, chain, network } }) !== true) throw new Error('Wallet import cancelled');
+        if (await confirm({ phrase: 'approve', prompt: 'Import the supplied ' + chain + ' recovery material into the encrypted wallet store', details: { walletName, chain, network } }) !== true) throw new Error('Wallet import cancelled');
         if (chain === 'evm') return walletManager.importEvmPrivateKey(walletName, secret.trim(), password);
         if (chain === 'solana') return walletManager.importSolanaSecretKey(walletName, secret.trim(), password);
         if (chain === 'sui') return walletManager.importSuiSecretKey(walletName, secret.trim(), password, network);
@@ -188,7 +188,7 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
       async create(walletName, chain, network = 'mainnet') {
         if (!['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) throw new Error('Unsupported wallet family');
         const password = await passwordFor(walletName, network, 'create-wallet');
-        if (await confirm({ phrase: 'CREATE WALLET', prompt: 'Create a new encrypted ' + chain + ' wallet named ' + walletName, details: { walletName, chain, network } }) !== true) throw new Error('Wallet creation cancelled');
+        if (await confirm({ phrase: 'approve', prompt: 'Create a new encrypted ' + chain + ' wallet named ' + walletName, details: { walletName, chain, network } }) !== true) throw new Error('Wallet creation cancelled');
         let result;
         if (chain === 'evm') result = require('./generate').generateWallet(walletName, password);
         else if (chain === 'solana') result = await require('./generate-solana').generateSolanaWallet(walletName, password);
@@ -206,7 +206,7 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
       },
       async remove(walletName) {
         const password = await passwordFor(walletName, 'local', 'delete-wallet');
-        if (await confirm({ phrase: 'DELETE WALLET', prompt: 'Permanently remove wallet ' + walletName + ' from the encrypted store', details: { walletName } }) !== true) throw new Error('Wallet deletion cancelled');
+        if (await confirm({ phrase: 'approve', prompt: 'Permanently remove wallet ' + walletName + ' from the encrypted store', details: { walletName } }) !== true) throw new Error('Wallet deletion cancelled');
         return walletManager.remove(walletName, password);
       },
       async exportRecovery(walletName) {
@@ -217,7 +217,7 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
     policy: Object.freeze({
       get: walletPolicy.get,
       async set(policy) {
-        if (await confirm({ phrase: 'UPDATE WALLET POLICY', prompt: 'Apply the supplied local wallet spending policy', details: { policy } }) !== true) throw new Error('Policy update cancelled');
+        if (await confirm({ phrase: 'approve', prompt: 'Apply the supplied local wallet spending policy', details: { policy } }) !== true) throw new Error('Policy update cancelled');
         return walletPolicy.set(policy);
       }
     }),
