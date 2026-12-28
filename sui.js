@@ -2,7 +2,7 @@
 
 const { loadWallet, saveWallet } = require('./wallet-store');
 const { parseUnitsExact } = require('./lib/amounts');
-const { assertTransferAllowed, claimSpendReservationForBroadcast, recordAudit } = require('./guardrails');
+const { recordAudit } = require('./guardrails');
 
 const NETWORKS = Object.freeze({
   mainnet: {
@@ -119,7 +119,6 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
   const simulationWarning = simulationFailed
     ? (simulation.FailedTransaction?.status?.error?.message || simulation.Transaction?.effects?.status?.error || 'Simulation reported a failure; the user may still approve execution.')
     : null;
-  const policyResult = await assertTransferAllowed({ walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), operation: 'transfer' });
   const details = { network: config.network, from, to: toAddress.toLowerCase(), asset: 'SUI', amount, gasBudget: options.gasBudget ? String(options.gasBudget) : 'SDK-estimated', simulationWarning };
   if (typeof options.confirm === 'function') {
     if (await options.confirm({ phrase: 'approve', prompt: 'Review the simulated Sui transfer', details }) !== true) throw new Error('Transaction cancelled');
@@ -127,11 +126,10 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     const { ask } = require('./wallet-store');
     if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
   }
-  claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `sui-${config.network}`, asset: 'SUI' });
   const result = await client.signAndExecuteTransaction({ signer, transaction: tx, include: { effects: true, balanceChanges: true } });
   const executed = result.Transaction ?? result.FailedTransaction;
   if (!executed || !executed.status?.success) throw new Error(`Sui transfer failed: ${executed?.status?.error?.message || 'unknown execution failure'}`);
-  recordAudit({ type: 'transfer.broadcast', walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), txHash: executed.digest, reservationId: policyResult.reservationId, status: 'success' });
+  recordAudit({ type: 'transfer.broadcast', walletName, network: `sui-${config.network}`, asset: 'SUI', amount, to: toAddress.toLowerCase(), txHash: executed.digest, status: 'success' });
   return { digest: executed.digest, network: config.network, from, to: toAddress.toLowerCase(), amount, status: 'success' };
 }
 
