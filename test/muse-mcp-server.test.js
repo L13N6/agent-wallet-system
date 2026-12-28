@@ -28,7 +28,7 @@ test('Muse exposes the Agent Wallet System workspace wallet tools', async () => 
   assert.ok(listed.some((tool) => tool.name === 'evm_send_native'));
 });
 
-test('Muse writes require the user's exact approve/decline decision', async () => {
+test('Muse writes require the user exact approve/decline decision', async () => {
   const adapter = fixture();
   const server = createMuseMcpServer(adapter);
   const decline = await server.callTool('evm_send_native', {
