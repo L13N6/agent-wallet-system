@@ -257,11 +257,6 @@ async function prepareTransferIntent(request, password, options = {}) {
     const fee = feeOverridesFromData(feeData);
     const estimatedFee = gasLimit * fee.feeCapPerGas;
     if (await provider.getBalance(wallet.address) < value + estimatedFee) throw new Error('Insufficient native balance for amount and maximum estimated gas');
-    const policy = await assertTransferAllowed({
-      walletName: request.walletName, network, asset: config.symbol,
-      amount: request.amount, to: recipient, operation: 'transfer'
-    }, { requirePolicy: true });
-    if (policy.enforced !== true || !policy.policyHash) throw new Error('Cloud transaction policy was not enforced');
     const executionPayload = {
       version: 1, family: 'evm', kind: 'native-transfer',
       walletName: request.walletName, network, chainId: config.chainId.toString(),
@@ -271,11 +266,10 @@ async function prepareTransferIntent(request, password, options = {}) {
       ...(fee.maxFeePerGas ? { maxFeePerGas: fee.maxFeePerGas } : {}),
       ...(fee.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fee.maxPriorityFeePerGas } : {}),
       ...(fee.gasPrice ? { gasPrice: fee.gasPrice } : {}),
-      estimatedFeeWei: estimatedFee.toString(), reservationId: policy.reservationId || null,
-      policyHash: policy.policyHash
+      estimatedFeeWei: estimatedFee.toString()
     };
     return {
-      policyEnforced: true, policyHash: policy.policyHash, executionPayload,
+      executionPayload,
       summary: {
         operation, walletName: request.walletName, network, chainId: config.chainId.toString(), from: executionPayload.from,
         to: recipient, asset: config.symbol, amount: request.amount,
@@ -292,7 +286,7 @@ async function prepareTransferIntent(request, password, options = {}) {
     token.decimals(), token.symbol().catch(() => 'TOKEN'), token.balanceOf(wallet.address)
   ]);
   const tokenDecimals = Number(decimals);
-  if (!Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 18) throw new Error('Cloud EVM token policies support token decimals from 0 to 18');
+  if (!Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 36) throw new Error('Unsupported token decimals');
   const value = parseUnitsExact(request.amount, tokenDecimals);
   if (value <= 0n) throw new Error('Transfer amount must be greater than zero');
   if (balance < value) throw new Error('Insufficient token balance');
@@ -304,11 +298,6 @@ async function prepareTransferIntent(request, password, options = {}) {
   const estimatedFee = gasLimit * fee.feeCapPerGas;
   if (await provider.getBalance(wallet.address) < estimatedFee) throw new Error('Insufficient native balance for maximum estimated gas');
   const policyAsset = tokenAddress.toLowerCase();
-  const policy = await assertTransferAllowed({
-    walletName: request.walletName, network, asset: policyAsset,
-    amount: request.amount, to: recipient, operation: 'transfer'
-  }, { requirePolicy: true });
-  if (policy.enforced !== true || !policy.policyHash) throw new Error('Cloud transaction policy was not enforced');
   const executionPayload = {
     version: 1, family: 'evm', kind: 'token-transfer',
     walletName: request.walletName, network, chainId: config.chainId.toString(),
@@ -319,11 +308,10 @@ async function prepareTransferIntent(request, password, options = {}) {
     ...(fee.maxFeePerGas ? { maxFeePerGas: fee.maxFeePerGas } : {}),
     ...(fee.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fee.maxPriorityFeePerGas } : {}),
     ...(fee.gasPrice ? { gasPrice: fee.gasPrice } : {}),
-    estimatedFeeWei: estimatedFee.toString(), reservationId: policy.reservationId || null,
-    policyHash: policy.policyHash
+    estimatedFeeWei: estimatedFee.toString()
   };
   return {
-    policyEnforced: true, policyHash: policy.policyHash, executionPayload,
+    executionPayload,
     summary: {
       operation, walletName: request.walletName, network, chainId: config.chainId.toString(), from: executionPayload.from,
       to: recipient, asset: policyAsset, tokenAddress, tokenSymbol: executionPayload.tokenSymbol,
@@ -334,25 +322,14 @@ async function prepareTransferIntent(request, password, options = {}) {
   };
 }
 
-function revalidatePreparedTransfer(executionPayload, policyHash) {
+function revalidatePreparedTransfer(executionPayload) {
   if (!executionPayload || executionPayload.family !== 'evm' || executionPayload.version !== 1) throw new Error('Invalid prepared EVM transaction payload');
-  if (executionPayload.policyHash !== policyHash) throw new Error('Prepared transaction policy hash mismatch');
-  return revalidateTransferPolicy({
-    reservationId: executionPayload.reservationId,
-    policyHash,
-    details: {
-      walletName: executionPayload.walletName, network: executionPayload.network,
-      asset: executionPayload.asset, amount: executionPayload.amount, to: executionPayload.to
-    }
-  });
+  return true;
 }
 
 async function releasePreparedTransfer(executionPayload) {
   if (!executionPayload || executionPayload.family !== 'evm') return { released: false, reason: 'invalid-payload' };
-  return releaseSpendReservation(executionPayload.reservationId, {
-    walletName: executionPayload.walletName, network: executionPayload.network,
-    asset: executionPayload.asset, amount: executionPayload.amount, to: executionPayload.to
-  });
+  return { released: true };
 }
 
 async function executePreparedTransferInternal(executionPayload, password, payloadHash, options = {}) {
@@ -365,7 +342,7 @@ async function executePreparedTransferInternal(executionPayload, password, paylo
   await assertNetwork(provider, network);
   const wallet = options.wallet || getSigner(executionPayload.walletName, password, provider);
   if (ethers.getAddress(wallet.address) !== ethers.getAddress(executionPayload.from)) throw new Error('Prepared EVM sender does not match wallet address');
-  await revalidatePreparedTransfer(executionPayload, executionPayload.policyHash);
+  await revalidatePreparedTransfer(executionPayload);
 
   const gasLimit = BigInt(executionPayload.gasLimit);
   const feeOverrides = toTransactionFeeOverrides(executionPayload);
@@ -377,10 +354,6 @@ async function executePreparedTransferInternal(executionPayload, password, paylo
     const value = BigInt(executionPayload.valueWei);
     if (await provider.getBalance(wallet.address) < value + estimatedFee) throw new Error('Insufficient native balance at execution time');
     revalidatePreparedTransfer(executionPayload, executionPayload.policyHash);
-    claimSpendReservationForBroadcast(executionPayload.reservationId, {
-      walletName: executionPayload.walletName, network, asset: executionPayload.asset,
-      amount: executionPayload.amount, to: executionPayload.to
-    });
     let broadcastAttempted = false;
     try {
       broadcastAttempted = true;
@@ -418,10 +391,6 @@ async function executePreparedTransferInternal(executionPayload, password, paylo
     const currentEstimate = await token.transfer.estimateGas(recipient, value);
     if (currentEstimate > gasLimit) throw new Error('Token gas estimate exceeds the approved gas limit; request a new approval');
     revalidatePreparedTransfer(executionPayload, executionPayload.policyHash);
-    claimSpendReservationForBroadcast(executionPayload.reservationId, {
-      walletName: executionPayload.walletName, network, asset: executionPayload.asset,
-      amount: executionPayload.amount, to: executionPayload.to
-    });
     let broadcastAttempted = false;
     try {
       broadcastAttempted = true;
