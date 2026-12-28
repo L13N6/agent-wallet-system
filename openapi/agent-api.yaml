@@ -668,7 +668,7 @@ components:
         summaryHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
         approvalHash: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
         createdAt: { type: string, format: date-time }
-        expiresAt: { type: integer, minimum: 0, description: Unix epoch milliseconds. }
+        expiresAt: { type: [integer, 'null'], minimum: 0, description: null because transaction intents do not expire automatically. }
         updatedAt: { type: string, format: date-time }
         transaction:
           anyOf:
