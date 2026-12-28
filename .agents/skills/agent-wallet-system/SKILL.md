@@ -1,19 +1,28 @@
 ---
 name: agent-wallet-system
-description: Muse Cloud integration using the remote Agent Wallet System transaction-intent connector and a separately administered software signer.
+description: Muse integration options for the Agent Wallet System, including Bankr-managed wallets, the self-managed local-agent MCP profile, and the remote transaction-intent API.
 ---
 
-# Agent Wallet System — Muse Cloud
+# Agent Wallet System — Muse Integration
 
-Use the remote transaction-intent connector in `openapi/muse-connector.yaml` for Muse transactions.
+The repository provides several wallet integration paths. Select the path that matches the user's requested custody model and the capabilities exposed by the active Muse runtime.
 
-- Do not install or register `local-agent-mcp-server.js` in Muse.
-- Do not run a wallet-signing daemon in `~/workspace`. Muse workspace files and user-installed programs operate inside the agent runtime cell; a second process in that same cell does not form an isolated signer.
-- The active encrypted wallet store and wallet-store password provider belong on the separately administered signer backend.
-- The Muse Library may contain an encrypted backup copy at `~/workspace/AGENT-WALLET-SYSTEM/wallets.enc`, but never a plaintext private key, mnemonic, wallet-store password, or backend credential. The backup is not the active signer store.
-- Use the connector's two-step EVM transaction-intent flow. Present the complete immutable transaction summary before finalization.
-- The finalizer must be classified as Sensitive Write and require Sentinel authorization for each invocation. Never configure Always allow. Sentinel authorization is an action permission, not a browser-wallet signature.
-- The remote backend revalidates the immutable payload, expiry, allowlists, and wallet spending policy before signing and broadcasting.
-- This is remote software signing, not TEE/MPC custody. Do not claim hardware enclave or threshold protection.
+## Integration paths
 
-See `docs/INSTALL-MUSE-WORKSPACE.md`, `docs/INSTALL-MUSE-CLOUD.md`, and `docs/cloud-agent-integration.md`.
+- **Bankr-managed wallet:** Use the Bankr CLI and Wallet API through the official Muse integration. Bankr provisions and operates the wallet.
+- **Self-managed local wallet:** The repository provides `local-agent-mcp-server.js`, an stdio MCP server that uses the encrypted Agent Wallet System wallet store and performs local signing. It requires Node.js, stdio MCP support, and a controlling terminal for the wallet-store password prompt. Check whether those capabilities are exposed by the active Muse runtime, then test the integration.
+- **Remote software signer:** The repository provides a provider-agnostic transaction-intent API for a separately administered backend. It uses a remote encrypted wallet store and a distinct execution credential.
+
+A process running inside the Muse workspace is part of the agent runtime cell. Its location alone does not make it a host-isolated signer. Consider the actual runtime permissions, credential access, terminal support, and transaction approval mechanism when evaluating the local profile.
+
+## Transaction authorization
+
+For remote transaction-intent integrations, present the complete immutable transaction summary and use the host runtime's configured approval mechanism. Muse Sentinel Sensitive Write can provide an Allow once / Deny decision when that connector action is available. The remote backend separately validates the payload, expiry, allowlists, and wallet spending policy before signing and broadcasting.
+
+## References
+
+- `docs/INSTALL-MUSE-WORKSPACE.md`
+- `docs/INSTALL-MUSE-CLOUD.md`
+- `docs/REMOTE-API-MODE.md`
+- `docs/cloud-agent-integration.md`
+- https://docs.bankr.bot/guides/connect-bankr-to-muse/
