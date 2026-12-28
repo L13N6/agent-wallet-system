@@ -89,13 +89,25 @@ function createAgentTransactionHandler({ service, bearerToken, executeBearerToke
       if (executeSensitive) {
         if (method !== 'POST') return json(404, { error: 'Resource not found' });
         const body = parseBody(event);
-        if (Object.keys(body).length !== 1 || !body.approvedSummary ||
-            typeof body.approvedSummary !== 'object' || Array.isArray(body.approvedSummary)) {
-          throw new IntentError(400, 'Only the exact approvedSummary object is accepted');
+        if (!['approve', 'decline'].includes(body.approvalDecision) ||
+            typeof body.approvalEventId !== 'string' || !body.approvalEventId) {
+          throw new IntentError(400, 'The current user approvalDecision must be approve or decline');
+        }
+        if (body.approvalDecision === 'approve' &&
+            (!body.approvedSummary || typeof body.approvedSummary !== 'object' || Array.isArray(body.approvedSummary))) {
+          throw new IntentError(400, 'The exact prepared summary is required when the user approves');
+        }
+        const allowedKeys = body.approvalDecision === 'approve'
+          ? ['approvalDecision', 'approvalEventId', 'approvedSummary']
+          : ['approvalDecision', 'approvalEventId'];
+        if (Object.keys(body).some((key) => !allowedKeys.includes(key))) {
+          throw new IntentError(400, 'Only the approval decision, approval event ID, and approved summary are accepted');
         }
         const result = await service.executeSensitiveWrite({
           agentId: agentIdentity,
           intentId: executeSensitive[1],
+          approvalDecision: body.approvalDecision,
+          approvalEventId: body.approvalEventId,
           approvedSummary: body.approvedSummary
         });
         return json(result.status === 'execution_unknown' ? 202 : 200, result);
