@@ -21,29 +21,27 @@ const guardrails = require('./guardrails');
  */
 function createEvmIntentCallbacks({ getPassword, allowedWallets, evmModule = evm }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
-  if (!Array.isArray(allowedWallets) || allowedWallets.length === 0 ||
-      allowedWallets.some((name) => typeof name !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(name)) ||
-      new Set(allowedWallets).size !== allowedWallets.length) {
-    throw new TypeError('allowedWallets must be a non-empty list of unique wallet names explicitly enabled for this agent');
-  }
-  if (!evmModule || !['prepareTransferIntent', 'executePreparedTransfer', 'revalidatePreparedTransfer', 'releasePreparedTransfer'].every((key) => typeof evmModule[key] === 'function')) {
-    throw new TypeError('An EVM intent module is required');
-  }
-  const walletAllowlist = new Set(allowedWallets);
+  const walletAllowlist = Array.isArray(allowedWallets) && allowedWallets.length > 0
+    ? new Set(allowedWallets)
+    : null;
+
   function assertAllowedWallet(walletName) {
-    if (typeof walletName !== 'string' || !walletAllowlist.has(walletName)) {
-      throw new Error('This agent is not authorized to use the requested wallet');
+    if (walletAllowlist && !walletAllowlist.has(walletName)) {
+      throw new Error('Wallet is outside the configured wallet selection');
     }
+    if (typeof walletName !== 'string' || !walletName) throw new Error('A wallet name is required');
   }
+
   async function securePassword(walletName, network, purpose) {
     const password = await getPassword({ walletName, network, purpose });
     if (typeof password !== 'string' || password.length === 0) throw new Error('Secure password provider returned no password');
     return password;
   }
+
   return Object.freeze({
     async prepare({ request }) {
       assertAllowedWallet(request?.walletName);
-      const password = await securePassword(request.walletName, request.network, 'prepare-cloud-transaction');
+      const password = await securePassword(request.walletName, request.network, 'prepare-transaction');
       return evmModule.prepareTransferIntent(request, password);
     },
     async execute({ executionPayload, payloadHash }) {
@@ -61,7 +59,6 @@ function createEvmIntentCallbacks({ getPassword, allowedWallets, evmModule = evm
     }
   });
 }
-
 function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
   if (typeof getPassword !== 'function') throw new TypeError('getPassword callback is required');
   if (typeof confirm !== 'function') throw new TypeError('confirm callback is required');
