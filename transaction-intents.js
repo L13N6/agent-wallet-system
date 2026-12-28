@@ -4,8 +4,6 @@ const crypto = require('crypto');
 const { ethers } = require('ethers');
 const { isSecretFieldName } = require('./secret-fields');
 
-const INTENT_TTL_MIN_MS = 60_000;
-const INTENT_TTL_MAX_MS = 15 * 60_000;
 
 class IntentError extends Error {
   constructor(statusCode, message) {
@@ -169,9 +167,6 @@ function createDynamoDbIntentStore({ client, commands, tableName }) {
   async function create(intent, idempotencyKey) {
     const intentPk = 'INTENT#' + intent.intentId;
     const idemPk = 'IDEMP#' + keyHash(intent.agentId) + '#' + keyHash(idempotencyKey);
-    const now = Math.floor(Date.now() / 1000);
-    const ttl = Math.floor(Number(intent.expiresAt) / 1000) + 24 * 60 * 60;
-
     try {
       await client.send(new commands.TransactWriteCommand({
         TransactItems: [
@@ -180,8 +175,7 @@ function createDynamoDbIntentStore({ client, commands, tableName }) {
               TableName: tableName,
               Item: {
                 pk: intentPk, sk: 'META', status: intent.status,
-                updatedAt: intent.updatedAt, expiresAt: intent.expiresAt,
-                ttl, record: intent
+                updatedAt: intent.updatedAt, record: intent
               },
               ConditionExpression: 'attribute_not_exists(pk)'
             }
@@ -191,7 +185,7 @@ function createDynamoDbIntentStore({ client, commands, tableName }) {
               TableName: tableName,
               Item: {
                 pk: idemPk, sk: 'META', intentId: intent.intentId,
-                createdAt: intent.createdAt, ttl
+                createdAt: intent.createdAt
               },
               ConditionExpression: 'attribute_not_exists(pk)'
             }
@@ -248,7 +242,6 @@ function createTransactionIntentService({
   authenticateConversationReply,
   clock = Date.now,
   idGenerator = crypto.randomUUID,
-  ttlMs = 5 * 60_000
 }) {
   if (!store || !['get', 'getByIdempotency', 'create', 'transition'].every((name) => typeof store[name] === 'function')) {
     throw new TypeError('A durable intent store implementing get/getByIdempotency/create/transition is required');
@@ -262,9 +255,6 @@ function createTransactionIntentService({
   const releaseReservation = releaseReservations || (async () => {});
   if (authenticateConversationReply !== undefined && typeof authenticateConversationReply !== 'function') {
     throw new TypeError('authenticateConversationReply must be a function when provided');
-  }
-  if (!Number.isInteger(ttlMs) || ttlMs < INTENT_TTL_MIN_MS || ttlMs > INTENT_TTL_MAX_MS) {
-    throw new TypeError('ttlMs must be between 60 seconds and 15 minutes');
   }
 
   async function createIntent({ agentId, request, idempotencyKey }) {
@@ -316,7 +306,7 @@ function createTransactionIntentService({
       summary,
       createdAt: new Date(now).toISOString(),
       updatedAt: new Date(now).toISOString(),
-      expiresAt: now + ttlMs
+      expiresAt: null
     };
     let created;
     try {
@@ -347,10 +337,6 @@ function createTransactionIntentService({
     validateIdentity(agentId, 'agentId');
     let intent = await store.get(intentId);
     if (!intent || intent.agentId !== agentId) throw new IntentError(404, 'Transaction intent not found');
-    if (intent.status === 'awaiting_approval' && Number(intent.expiresAt) <= Number(clock())) {
-      intent = await transition(intent, 'awaiting_approval', 'expired');
-      await release(intent, 'expired');
-    }
     return publicIntent(intent);
   }
 
@@ -432,11 +418,6 @@ function createTransactionIntentService({
     if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
     const now = Number(clock());
     if (intent.status !== 'awaiting_approval') throw new IntentError(409, 'Transaction intent is not awaiting approval');
-    if (Number(intent.expiresAt) <= now) {
-      intent = await transition(intent, 'awaiting_approval', 'expired');
-      await release(intent, 'expired');
-      throw new IntentError(410, 'Transaction intent expired; nothing was signed or broadcast');
-    }
     if (digest(intent.executionPayload) !== intent.payloadHash) {
       await transition(intent, 'awaiting_approval', 'tampered');
       await release(intent, 'payload-integrity-failure');
@@ -607,11 +588,6 @@ function createTransactionIntentService({
       if (!intent || intent.ownerId !== ownerId) throw new IntentError(404, 'Transaction intent not found');
       if (intent.status !== 'awaiting_approval') throw new IntentError(409, 'Transaction intent is not awaiting approval');
       const now = Number(clock());
-      if (Number(intent.expiresAt) <= now) {
-        intent = await transition(intent, 'awaiting_approval', 'expired');
-        await release(intent, 'expired');
-        throw new IntentError(410, 'Transaction intent expired; nothing was signed or broadcast');
-      }
       return {
         ...publicIntent(intent),
         replyStatus: 'unclear',
