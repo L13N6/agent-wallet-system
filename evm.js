@@ -179,7 +179,8 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
     { requirePolicy: options.requirePolicy === true }
   );
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
-  console.log('To: ' + recipient);\n  if (preflightWarning) console.log('Preflight warning: ' + preflightWarning);
+  console.log('To: ' + recipient);
+  if (preflightWarning) console.log('Preflight warning: ' + preflightWarning);
   console.log('Amount: ' + amount + ' ' + symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
   await confirm(options, 'SEND', 'Review the token transfer', {
