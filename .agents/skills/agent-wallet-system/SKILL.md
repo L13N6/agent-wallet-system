@@ -19,7 +19,7 @@ This applies to wallet creation/import/replacement/deletion, recovery operations
 
 The default wallet store, audit log, and configuration are placed in .agent-wallet-system/ under the active project workspace. Set AGENT_WALLET_WORKSPACE_DIR to the project workspace if the runtime's current working directory is elsewhere.
 
-Provide AGENT_WALLET_PASSWORD through the runtime's secure credential injection for cloud/headless execution. Interactive terminals may use the hidden password prompt. Do not instruct the agent or user to install this skill or place wallet files under a home-directory path.
+Provide AGENT_WALLET_PASSWORD through the runtime's secure credential injection for cloud/headless execution. Interactive terminals may use the hidden password prompt. Install the skill source and place wallet files in the active project workspace.
 
 ## Recovery
 
