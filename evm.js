@@ -97,11 +97,11 @@ async function callContractReadOnly(network, contractAddress, abi, method, param
 
 async function confirm(options, phrase, prompt, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, prompt, details }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt, details }) !== true) throw new Error('User declined the transaction');
     return;
   }
   const { ask } = require('./wallet-store');
-  if (await ask(prompt + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
+  if (await ask(prompt + ' Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
 }
 
 async function transferNative(walletName, password, toAddress, amount, network = 'base', options = {}) {
@@ -163,7 +163,7 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
   const recipient = ethers.getAddress(toAddress);
 
   const callResult = await token.transfer.staticCall(recipient, value);
-  if (callResult === false) throw new Error('Token contract rejected the transfer during preflight');
+  const preflightWarning = callResult === false ? 'Token contract preflight returned false; execution requires user approval.' : null;
   const gasEstimate = await token.transfer.estimateGas(recipient, value);
   const gasLimit = gasEstimate * 120n / 100n;
   const feeData = await provider.getFeeData();
@@ -179,7 +179,7 @@ async function transferToken(walletName, password, tokenAddress, toAddress, amou
     { requirePolicy: options.requirePolicy === true }
   );
   console.log('Token: ' + ethers.getAddress(tokenAddress) + ' (' + symbol + ')');
-  console.log('To: ' + recipient);
+  console.log('To: ' + recipient);\n  if (preflightWarning) console.log('Preflight warning: ' + preflightWarning);
   console.log('Amount: ' + amount + ' ' + symbol);
   console.log('Estimated gas: ' + ethers.formatEther(estimatedFee) + ' ' + config.symbol);
   await confirm(options, 'SEND', 'Review the token transfer', {
