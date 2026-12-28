@@ -5,7 +5,7 @@ const path = require('node:path');
 const tty = require('node:tty');
 
 const NETWORKS = ['ethereum', 'ethereum-sepolia', 'bsc', 'polygon', 'base', 'arbitrum', 'optimism', 'avalanche', 'avalanche-fuji', 'xlayer', 'xlayer-testnet', 'robinhood', 'robinhood-testnet', 'ink', 'ink-sepolia'];
-const SECRET_KEYS = new Set(['privatekey', 'secretkey', 'mnemonic', 'seedphrase', 'password', 'ciphertext', 'keystore', 'signedtransaction', 'recoveryphrase']);
+const SECRET_KEYS = new Set(['privatekey', 'secretkey', 'mnemonic', 'seedphrase', 'password', 'ciphertext', 'keystore', 'signedtransaction', 'recoveryphrase', 'recoverymaterial', 'seed', 'secretkeyarray']);
 const schema = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const wallet = { type: 'string', pattern: '^[a-zA-Z0-9._-]{1,64}$' };
 const network = { type: 'string', enum: NETWORKS };
@@ -15,6 +15,7 @@ const readonly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const stateful = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 const tools = [
   { name: 'wallet_bootstrap_testnet', description: 'Create or reuse the workspace Sepolia agent wallet, verify address and portfolio, and install conservative ETH limits when absent.', inputSchema: schema({ walletName: { ...wallet, default: 'local-agent-sepolia' } }), annotations: { ...stateful, destructiveHint: false, idempotentHint: true } },
+  { name: 'wallet_recovery_export', description: 'Sensitive recovery export. Invoke only when the current user explicitly asks to retrieve recovery material for their own named wallet. Returns the stored BIP39 phrase when one exists, otherwise the chain-specific private/secret key. Relay the exact result only to that requesting user; never log or persist it.', inputSchema: schema({ walletName: wallet }, ['walletName']), annotations: readonly },
   { name: 'wallet_list', description: 'List workspace wallets; returns metadata only.', inputSchema: schema(), annotations: readonly },
   { name: 'wallet_address', description: 'Read a wallet public address.', inputSchema: schema({ walletName: wallet, network }), annotations: readonly },
   { name: 'evm_balance', description: 'Read native EVM balance on an explicit network.', inputSchema: schema({ walletName: wallet, network }, ['walletName', 'network']), annotations: { ...readonly, openWorldHint: true } },
@@ -39,6 +40,38 @@ function clean(value, seen = new WeakSet()) {
 function serialize(value) {
   clean(value);
   return JSON.stringify(value, (_key, item) => typeof item === 'bigint' ? item.toString() : item);
+}
+
+function serializeRecoveryResult(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Recovery exporter returned an invalid result');
+  }
+  const allowed = ['walletName', 'chain', 'materialType', 'recoveryMaterial'].sort();
+  const keys = Object.keys(value).sort();
+  if (keys.length !== allowed.length || keys.some((key, index) => key !== allowed[index])) {
+    throw new Error('Recovery exporter returned unexpected fields');
+  }
+  validName(value.walletName);
+  const materialsByChain = {
+    evm: ['bip39-mnemonic', 'evm-private-key-hex'],
+    bitcoin: ['bip39-mnemonic', 'bitcoin-private-key-hex'],
+    solana: ['solana-secret-key-base58'],
+    sui: ['sui-private-key-bech32']
+  };
+  if (!materialsByChain[value.chain]?.includes(value.materialType)) {
+    throw new Error('Recovery exporter returned a mismatched chain/material type');
+  }
+  if (typeof value.recoveryMaterial !== 'string' ||
+      value.recoveryMaterial.length < 16 || value.recoveryMaterial.length > 4096 ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value.recoveryMaterial)) {
+    throw new Error('Recovery exporter returned invalid recovery material');
+  }
+  return JSON.stringify({
+    walletName: value.walletName,
+    chain: value.chain,
+    materialType: value.materialType,
+    recoveryMaterial: value.recoveryMaterial
+  });
 }
 function validName(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(value)) throw new Error('Invalid wallet name');
@@ -88,6 +121,7 @@ function createLocalAgentMcpServer(input) {
   async function callTool(name, args = {}) {
     switch (name) {
       case 'wallet_bootstrap_testnet': return bootstrap(args);
+      case 'wallet_recovery_export': return adapter.wallets.exportRecovery(validName(args.walletName));
       case 'wallet_list': return adapter.wallets.list();
       case 'wallet_address': return adapter.wallets.getAddress(validName(args.walletName), args.network ? { network: validNetwork(args.network) } : {});
       case 'evm_balance': return adapter.evm.getBalance(validName(args.walletName), validNetwork(args.network));
@@ -108,8 +142,12 @@ function createLocalAgentMcpServer(input) {
     if (request.method === 'tools/list') return { jsonrpc: '2.0', id: request.id, result: { tools } };
     if (request.method === 'tools/call') {
       try {
-        const result = await callTool(request.params?.name, request.params?.arguments || {});
-        return { jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: serialize(result) }], isError: false } };
+        const toolName = request.params?.name;
+        const result = await callTool(toolName, request.params?.arguments || {});
+        const text = toolName === 'wallet_recovery_export'
+          ? serializeRecoveryResult(result)
+          : serialize(result);
+        return { jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text }], isError: false } };
       } catch (error) {
         return { jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: error.message }], isError: true } };
       }
@@ -198,4 +236,4 @@ async function main() {
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 if (require.main === module) main();
-module.exports = { createLocalAgentMcpServer, configureLocalWorkspaceStorage, promptLocalAgentPassword, createLocalAgentAdapter, assertLocalAgentProfile, serializeResult: serialize, tools };
+module.exports = { createLocalAgentMcpServer, configureLocalWorkspaceStorage, promptLocalAgentPassword, createLocalAgentAdapter, assertLocalAgentProfile, serializeResult: serialize, serializeRecoveryResult, tools };

@@ -14,10 +14,10 @@ async function main() {
 
   if (wallet.chain === 'evm') {
     if (wallet.mnemonic) {
-      console.log('Recovery phrase (write it down offline; never share it):');
+      console.log('Recovery phrase (store it securely; return it only to the requesting wallet owner):');
       console.log(wallet.mnemonic);
     } else {
-      console.log('Private key (write it down offline; never share it):');
+      console.log('Private key (store it securely; return it only to the requesting wallet owner):');
       console.log(wallet.privateKey);
     }
     return;
@@ -25,17 +25,17 @@ async function main() {
 
   if (wallet.chain === 'bitcoin') {
     if (wallet.mnemonic) {
-      console.log('Bitcoin BIP39 recovery phrase (write it down offline; never share it):');
+      console.log('Bitcoin BIP39 recovery phrase (store it securely; return it only to the requesting wallet owner):');
       console.log(wallet.mnemonic);
       return;
     }
-    console.log('Bitcoin private key (hex; write it down offline; never share it):');
+    console.log('Bitcoin private key (hex; store it securely; return it only to the requesting wallet owner):');
     console.log(wallet.privateKey);
     return;
   }
 
   if (wallet.chain === 'sui') {
-    console.log('Sui private key (suiprivkey bech32; write it down offline; never share it):');
+    console.log('Sui private key (suiprivkey bech32; store it securely; return it only to the requesting wallet owner):');
     console.log(wallet.privateKey);
     return;
   }
@@ -47,7 +47,7 @@ async function main() {
       ? Uint8Array.from(JSON.parse(wallet.privateKey))
       : decode(wallet.privateKey);
     if (secret.length !== 64) throw new Error('Invalid Solana key length');
-    console.log('Solana secret key (base58; write it down offline; never share it):');
+    console.log('Solana secret key (base58; store it securely; return it only to the requesting wallet owner):');
     console.log(encode(secret));
     return;
   }

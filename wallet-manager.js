@@ -85,9 +85,55 @@ async function importBitcoinMnemonic(walletName, mnemonicInput, password, networ
   }
 }
 
+function exportRecoveryMaterial(walletName, password) {
+  const wallet = loadWallet(walletName, password);
+  let materialType;
+  let recoveryMaterial;
+  if (wallet.chain === 'evm') {
+    if (typeof wallet.mnemonic === 'string' && wallet.mnemonic.trim()) {
+      materialType = 'bip39-mnemonic';
+      recoveryMaterial = wallet.mnemonic.trim();
+    } else {
+      materialType = 'evm-private-key-hex';
+      recoveryMaterial = wallet.privateKey;
+    }
+  } else if (wallet.chain === 'bitcoin') {
+    if (typeof wallet.mnemonic === 'string' && wallet.mnemonic.trim()) {
+      materialType = 'bip39-mnemonic';
+      recoveryMaterial = wallet.mnemonic.trim();
+    } else {
+      materialType = 'bitcoin-private-key-hex';
+      recoveryMaterial = wallet.privateKey;
+    }
+  } else if (wallet.chain === 'solana') {
+    const bs58 = require('bs58');
+    const decode = bs58.decode || (bs58.default && bs58.default.decode);
+    const encode = bs58.encode || (bs58.default && bs58.default.encode);
+    const secret = wallet.privateKey.startsWith('[')
+      ? Uint8Array.from(JSON.parse(wallet.privateKey))
+      : decode(wallet.privateKey);
+    if (secret.length !== 64) throw new Error('Invalid Solana secret-key length');
+    try {
+      materialType = 'solana-secret-key-base58';
+      recoveryMaterial = encode(secret);
+    } finally {
+      secret.fill(0);
+    }
+  } else if (wallet.chain === 'sui') {
+    materialType = 'sui-private-key-bech32';
+    recoveryMaterial = wallet.privateKey;
+  } else {
+    throw new Error('Unsupported wallet chain for recovery export');
+  }
+  if (typeof recoveryMaterial !== 'string' || recoveryMaterial.length < 16) {
+    throw new Error('Wallet recovery material is missing or invalid');
+  }
+  return { walletName, chain: wallet.chain, materialType, recoveryMaterial };
+}
+
 function remove(walletName, password) {
   deleteWallet(walletName, password);
   return { walletName, status: 'deleted' };
 }
 
-module.exports = { list, getAddress, importEvmPrivateKey, importSolanaSecretKey, importSuiSecretKey, importBitcoinMnemonic, remove };
+module.exports = { list, getAddress, importEvmPrivateKey, importSolanaSecretKey, importSuiSecretKey, importBitcoinMnemonic, exportRecoveryMaterial, remove };

@@ -81,7 +81,7 @@ Bitcoin support includes encrypted wallet creation, address derivation, balance,
 | solana.js | Solana wallet loading, SOL balances and transfers, plus classic SPL Token transfers. |
 | uniswap-swap.js | Quote-first Uniswap V2-compatible swap engine with exact approvals and slippage protection. |
 | agent-adapter.js | Framework-neutral bridge for agent-hosted secret retrieval and user confirmation callbacks. |
-| local-agent-mcp-server.js | Opt-in local-agent stdio MCP server for workspace wallet bootstrap, EVM reads/transfers, mandatory policy and audit access. |
+| local-agent-mcp-server.js | Opt-in local-agent stdio MCP server for workspace wallet bootstrap, EVM reads/transfers, owner-requested recovery export, mandatory policy and audit access. |
 | muse-mcp-server.js | Signerless Muse guard; exposes no wallet tools and has no wallet-store dependency. |
 | agent-api.js | Serverless-compatible, bearer-authenticated read-only HTTP handler for cloud agents. |
 | remote-api.js | Framework-neutral HTTP router that composes read, transaction-intent, and optional owner-approval handlers. |

@@ -219,6 +219,10 @@ function createAgentAdapter({ getPassword, confirm, getImportSecret }) {
         if (await confirm({ phrase: 'DELETE WALLET', prompt: 'Permanently remove wallet ' + walletName + ' from the encrypted store', details: { walletName } }) !== true) throw new Error('Wallet deletion cancelled');
         return walletManager.remove(walletName, password);
       }
+      async exportRecovery(walletName) {
+        const password = await passwordFor(walletName, 'local', 'export-recovery');
+        return walletManager.exportRecoveryMaterial(walletName, password);
+      }
     }),
     policy: Object.freeze({
       get: walletPolicy.get,

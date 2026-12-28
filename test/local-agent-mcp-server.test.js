@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createLocalAgentMcpServer, serializeResult, tools } = require('../local-agent-mcp-server');
+const { createLocalAgentMcpServer, serializeResult, serializeRecoveryResult, tools } = require('../local-agent-mcp-server');
 
 function fixture() {
   const state = { wallets: [], policy: { version: 1, default: {}, wallets: {} }, calls: [] };
@@ -10,6 +10,7 @@ function fixture() {
       async list() { return structuredClone(state.wallets); },
       async create(name, chain, network) { state.calls.push(['create', name]); state.wallets.push({ name, chain, network }); return {}; },
       async getAddress(name) { return { walletName: name, chain: 'evm', address: '0x1111111111111111111111111111111111111111' }; }
+      async exportRecovery(name) { state.calls.push(['recovery', name]); return { walletName: name, chain: 'evm', materialType: 'bip39-mnemonic', recoveryMaterial: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' }; }
     },
     portfolio: { async getWallet() { return { reports: [{ address: '0x1111111111111111111111111111111111111111', network: 'ethereum-sepolia', chainId: '11155111', assets: [{ type: 'native', symbol: 'ETH', balance: '0.5', decimals: 18 }] }] }; } },
     evm: {
@@ -31,6 +32,7 @@ test('Local-agent MCP lists tools and marks side-effecting operations as writes'
   const init = await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize' });
   assert.equal(init.result.serverInfo.name, 'agent-wallet-system-local-agent');
   assert.equal((await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.length, tools.length);
+  assert.ok(tools.some((tool) => tool.name === 'wallet_recovery_export'));
   assert.equal(tools.find((x) => x.name === 'wallet_list').annotations.readOnlyHint, true);
   assert.equal(tools.find((x) => x.name === 'evm_send_native').annotations.readOnlyHint, false);
 });
@@ -60,7 +62,38 @@ test('Local-agent transfer tools require policy and reject unknown networks', as
 test('Local-agent MCP output filter blocks private keys, mnemonics and binary values', () => {
   assert.throws(() => serializeResult({ privateKey: 'secret' }), /prohibited secret field/);
   assert.throws(() => serializeResult({ account: { mnemonic: 'alpha beta' } }), /prohibited secret field/);
+  assert.throws(() => serializeResult({ recoveryMaterial: 'alpha beta gamma delta' }), /prohibited secret field/);
   assert.throws(() => serializeResult({ raw: Buffer.from('secret') }), /binary material/);
+});
+
+test('recovery export returns the requested wallet material through its dedicated MCP result', async () => {
+  const { adapter, state } = fixture();
+  const server = createLocalAgentMcpServer(adapter);
+  const response = await server.handle({
+    jsonrpc: '2.0', id: 15, method: 'tools/call',
+    params: { name: 'wallet_recovery_export', arguments: { walletName: 'local-agent-sepolia' } }
+  });
+  assert.equal(response.result.isError, false);
+  const payload = JSON.parse(response.result.content[0].text);
+  assert.equal(payload.walletName, 'local-agent-sepolia');
+  assert.equal(payload.materialType, 'bip39-mnemonic');
+  assert.equal(payload.recoveryMaterial, 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu');
+  assert.deepEqual(state.calls, [['recovery', 'local-agent-sepolia']]);
+});
+
+test('recovery export serializer accepts only its dedicated output shape', () => {
+  assert.equal(JSON.parse(serializeRecoveryResult({
+    walletName: 'wallet1', chain: 'evm', materialType: 'evm-private-key-hex',
+    recoveryMaterial: '0x' + '1'.repeat(64)
+  })).materialType, 'evm-private-key-hex');
+  assert.throws(() => serializeRecoveryResult({
+    walletName: 'wallet1', chain: 'evm', materialType: 'mnemonic',
+    recoveryMaterial: 'alpha beta gamma delta', password: 'unexpected'
+  }), /unexpected fields/);
+  assert.throws(() => serializeRecoveryResult({
+    walletName: 'wallet1', chain: 'solana', materialType: 'evm-private-key-hex',
+    recoveryMaterial: '0x' + '1'.repeat(64)
+  }), /mismatched chain/);
 });
 
 test('Local-agent MCP returns method-not-found and ignores notifications', async () => {

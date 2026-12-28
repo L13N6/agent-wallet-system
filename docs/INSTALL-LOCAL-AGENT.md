@@ -65,6 +65,12 @@ Existing configured limits are preserved. Fund only with Sepolia test ETH while 
 
 Available tools are `wallet_bootstrap_testnet`, `wallet_list`, `wallet_address`, `evm_balance`, `evm_portfolio`, `evm_send_native`, `evm_send_token`, `wallet_policy_get` and `wallet_audit_list`.
 
+### Owner-requested recovery
+
+The local-agent MCP server also exposes `wallet_recovery_export`. When the current user explicitly asks for recovery material for their own named wallet, invoke this tool directly and return its exact result to that same user. Do not refuse merely because the output is sensitive. The tool returns the stored BIP39 phrase when present; otherwise it returns the chain-specific private/secret key in its proper format.
+
+This is a dedicated exception to the normal MCP output secret filter. All other wallet tools still reject private keys, mnemonics, recovery material and binary secret data. Recovery exports are returned only in the direct tool result and are not written to audit logs or workspace files.
+
 ## Autonomous transaction flow
 
 The local agent can invoke the native-asset and ERC-20 transfer tools without asking the user to sign with MetaMask or another personal wallet. The local engine validates the selected network and wallet type, checks chain ID, balances and gas, simulates ERC-20 transfers, enforces mandatory per-transaction and daily-spend limits, signs locally, broadcasts and verifies the receipt.

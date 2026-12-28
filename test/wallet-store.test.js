@@ -10,6 +10,7 @@ const path = require('node:path');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-wallet-test-'));
 process.env.AGENT_WALLET_STORE = path.join(temp, 'wallets.enc');
 const store = require('../wallet-store');
+const walletManager = require('../wallet-manager');
 
 function legacyEncrypt(data, password) {
   const salt = crypto.randomBytes(16);
@@ -101,3 +102,51 @@ test('store file is private on POSIX', () => {
 });
 
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+
+test('owner recovery export returns a stored BIP39 phrase without changing the encrypted wallet', () => {
+  const password = 'recovery-export-test-password';
+  store.saveWallet('recovery-evm-phrase', 'evm', '0x' + 'a'.repeat(64), 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu', password);
+  const before = fs.readFileSync(store.STORE_PATH, 'utf8');
+  const result = walletManager.exportRecoveryMaterial('recovery-evm-phrase', password);
+  const after = fs.readFileSync(store.STORE_PATH, 'utf8');
+  assert.equal(result.walletName, 'recovery-evm-phrase');
+  assert.equal(result.chain, 'evm');
+  assert.equal(result.materialType, 'bip39-mnemonic');
+  assert.equal(result.recoveryMaterial, 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu');
+  assert.equal(after, before);
+});
+
+test('owner recovery export falls back to correct chain-specific key formats when no phrase is stored', () => {
+  const password = 'recovery-export-test-password';
+  store.saveWallet('recovery-evm-key', 'evm', '0x' + 'b'.repeat(64), null, password);
+  const evm = walletManager.exportRecoveryMaterial('recovery-evm-key', password);
+  assert.equal(evm.materialType, 'evm-private-key-hex');
+  assert.equal(evm.recoveryMaterial, '0x' + 'b'.repeat(64));
+
+  const bs58 = require('bs58');
+  const encode = bs58.encode || bs58.default.encode;
+  const decode = bs58.decode || bs58.default.decode;
+  const secret = Uint8Array.from({ length: 64 }, (_, index) => index);
+  store.saveWallet('recovery-solana-key', 'solana', JSON.stringify(Array.from(secret)), null, password);
+  const solana = walletManager.exportRecoveryMaterial('recovery-solana-key', password);
+  assert.equal(solana.materialType, 'solana-secret-key-base58');
+  assert.deepEqual(decode(solana.recoveryMaterial), secret);
+  assert.equal(encode(secret), solana.recoveryMaterial);
+
+  store.saveWallet('recovery-sui-key', 'sui', 'suiprivkey1' + 'x'.repeat(60), null, password);
+  const sui = walletManager.exportRecoveryMaterial('recovery-sui-key', password);
+  assert.equal(sui.materialType, 'sui-private-key-bech32');
+  assert.equal(sui.recoveryMaterial, 'suiprivkey1' + 'x'.repeat(60));
+});
+
+test('Bitcoin recovery export prefers its stored BIP39 phrase over the derived private key', () => {
+  const password = 'recovery-export-test-password';
+  store.saveWallet('recovery-bitcoin-phrase', 'bitcoin', 'c'.repeat(64), 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu', password, {
+    network: 'testnet',
+    derivationPath: "m/84'/1'/0'/0/0"
+  });
+  const result = walletManager.exportRecoveryMaterial('recovery-bitcoin-phrase', password);
+  assert.equal(result.materialType, 'bip39-mnemonic');
+  assert.equal(result.recoveryMaterial, 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu');
+});
