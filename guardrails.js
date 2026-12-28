@@ -13,7 +13,7 @@ function ensurePrivateDirectory(filePath) {
 }
 
 function parseDecimal18(value) {
-  if (typeof value !== 'string' || !/^(0|[1-9]\\d*)(\\.\\d{1,18})?$/.test(value)) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)(\.\d{1,18})?$/.test(value)) {
     throw new Error(`Invalid decimal amount '${value}'`);
   }
   const [whole, fraction = ''] = value.split('.');
@@ -36,7 +36,7 @@ function makeAuditRecord(event) {
 function readAuditLog(limit = Number.POSITIVE_INFINITY) {
   const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
   try {
-    const lines = fs.readFileSync(filePath, 'utf8').split('\\n').filter(Boolean);
+    const lines = fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean);
     const selected = Number.isFinite(limit) ? lines.slice(-Math.max(0, Math.floor(limit))) : lines;
     return selected.flatMap((line) => {
       try { return [JSON.parse(line)]; } catch { return []; }
@@ -52,7 +52,7 @@ function recordAudit(event) {
   const filePath = getDataPath('AGENT_WALLET_AUDIT_LOG', 'audit.log');
   try {
     ensurePrivateDirectory(filePath);
-    fs.appendFileSync(filePath, JSON.stringify(safe) + '\\n', 'utf8');
+    fs.appendFileSync(filePath, JSON.stringify(safe) + '\n', 'utf8');
     return safe;
   } catch (error) {
     return { ...safe, auditWarning: error.message };
