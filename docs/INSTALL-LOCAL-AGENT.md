@@ -1,6 +1,6 @@
 # Local-agent workspace wallet
 
-This profile is for a trusted local agent runtime that you operate and intentionally authorize to manage an agent-owned wallet. It is separate from the Muse profile.
+This profile is for a trusted local agent runtime that you operate and intentionally authorize to manage an agent-owned wallet. It is separate from the Bankr-managed Muse provider path and can be evaluated in Muse when the active runtime exposes the required local capabilities.
 
 ## Custody model
 
