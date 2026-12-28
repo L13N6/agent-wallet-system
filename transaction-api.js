@@ -89,8 +89,7 @@ function createAgentTransactionHandler({ service, bearerToken, executeBearerToke
       if (executeSensitive) {
         if (method !== 'POST') return json(404, { error: 'Resource not found' });
         const body = parseBody(event);
-        if (!['approve', 'decline'].includes(body.approvalDecision) ||
-            typeof body.approvalEventId !== 'string' || !body.approvalEventId) {
+        if (!['approve', 'decline'].includes(body.approvalDecision)) {
           throw new IntentError(400, 'The current user approvalDecision must be approve or decline');
         }
         if (body.approvalDecision === 'approve' &&
