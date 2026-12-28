@@ -148,10 +148,10 @@ async function transfer(walletName, password, toAddress, amount, network = 'main
     };
     const policyResult = await assertTransferAllowed({ walletName, network: `bitcoin-${config.network}`, asset: 'BTC', amount, to: toAddress, operation: 'transfer' });
     if (typeof options.confirm === 'function') {
-      if (await options.confirm({ phrase: 'SEND BTC', prompt: 'Review the signed Bitcoin transaction before broadcast', details }) !== true) throw new Error('Transaction cancelled');
+      if (await options.confirm({ phrase: 'approve', prompt: 'Review the Bitcoin transaction before broadcast', details }) !== true) throw new Error('User declined the transaction');
     } else {
       const { ask } = require('./wallet-store');
-      if (await ask('Type SEND BTC to broadcast this transaction: ') !== 'SEND BTC') throw new Error('Transaction cancelled');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
     }
     claimSpendReservationForBroadcast(policyResult.reservationId, { walletName, network: `bitcoin-${config.network}`, asset: 'BTC' });
     const txid = await provider.sendTx(tx.hex);
