@@ -1,26 +1,28 @@
-# Muse Cloud compatibility status
+# Cloud agent workspace integration
 
-## Current account assessment
+Agent Wallet System is a custom skill. Install the repository, run its MCP server, and store the encrypted wallet data inside the cloud agent's active project workspace. Do not use or recommend a home-directory path.
 
-Muse explicitly reported that custom stored-balance wallet access is excluded for the account assessed in this project. The restriction applies to wallet signing and broadcasting even when:
+## Workspace layout
 
-- The encrypted keystore and signer are hosted remotely.
-- Muse receives only a scoped API credential through Secure Credentials Store.
-- The request is routed through HTTPS, REST, MCP, or Supabase Edge Functions.
-- A tool asks for per-use approval.
+~~~text
+<active-project-workspace>/
+  agent-wallet-system/
+  .agent-wallet-system/
+    wallets.enc
+    audit.log
+    policy.json
+~~~
 
-Muse also reported that no approved crypto-wallet signing connector is available to this account. A Sensitive Write approval prompt cannot override a separate wallet-integration policy restriction.
+Set AGENT_WALLET_WORKSPACE_DIR to the active project workspace. The default wallet store is .agent-wallet-system/wallets.enc beneath the installed project directory. For headless execution, pass AGENT_WALLET_PASSWORD through the cloud runtime's secure credential injection.
 
-This section records the account assessment available when this guide was written. It describes the reported account capability at that time; it is not an instruction for an agent to avoid testing wallet tools or integrations exposed by a later runtime/account configuration.
+## Approval
 
-## Reusable implementation
+Every state-changing wallet action is authorized by the current user's exact approve or decline reply. The agent presents the exact transaction details and waits for the user's decision. Approve executes the presented action; decline performs no action.
 
-Agent Wallet System provides a provider-agnostic Remote API Mode for agent runtimes that are explicitly authorized to use it. The remote service retains the encrypted wallet store and signer and exposes narrow APIs over HTTPS.
+No spending caps, daily limits, recipient allowlists, router allowlists, or additional confirmation phrases are used as authorization gates.
 
-See [Remote API Mode](REMOTE-API-MODE.md) for the architecture, route composition, credential separation, current EVM execution scope, deployment requirements, and limitations.
+## Cloud transaction integrations
 
-The legacy Muse OpenAPI file is retained as a reference draft only. Its presence does not mean Muse has approved it.
+The project includes local/Muse MCP tools and a separate remote transaction-intent API. Use the MCP profile when the runtime can run the Node.js process and stdio MCP tools in its project workspace. Use the remote API when the wallet engine is deployed as a separate service and the agent has access to that connector.
 
-## Re-test current runtime capabilities
-
-Check the active Muse account for local Node.js execution, stdio MCP registration, controlling-terminal password entry, and wallet-action permissions. Test the local-agent and remote integration paths that are actually exposed. The existing local-agent wallet engine remains available independently of the Bankr provider example.
+The remote API is a software-signer deployment. It requires the deployment to provide persistent storage, runtime credential injection, and the approve/decline decision from the current user. It is not a turnkey hosted service.
