@@ -102,7 +102,8 @@ async function main() {
       const [chain, walletName, network] = args;
       if (!chain || !walletName || !['evm', 'solana', 'sui', 'bitcoin'].includes(chain)) return usage();
       const password = await ask('Wallet-store password: ', true);
-      if (password.length < 12 || password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match and contain at least 12 characters');
+      if (password !== await ask('Repeat password: ', true)) throw new Error('Wallet passwords must match');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined wallet creation');
       let result;
       if (chain === 'evm') result = require('./generate').generateWallet(walletName, password);
       else if (chain === 'solana') result = await require('./generate-solana').generateSolanaWallet(walletName, password);
@@ -129,7 +130,7 @@ async function main() {
       const password = await ask('Wallet-store password: ', true);
       const prompt = action === 'import-bitcoin' ? 'Bitcoin BIP39 recovery phrase: ' : action === 'import-sui' ? 'Sui private key (suiprivkey): ' : action === 'import-solana' ? 'Solana secret key (base58 or JSON byte array): ' : 'EVM private key: ';
       const secret = await ask(prompt, true);
-      if (await ask('Type IMPORT WALLET to encrypt and save this wallet: ') !== 'IMPORT WALLET') throw new Error('Wallet import cancelled');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined wallet import');
       let result;
       if (action === 'import-evm') result = manager.importEvmPrivateKey(walletName, secret, password);
       else if (action === 'import-solana') result = manager.importSolanaSecretKey(walletName, secret, password);
@@ -142,7 +143,7 @@ async function main() {
       const [walletName] = args;
       if (!walletName) return usage();
       const password = await ask('Wallet-store password: ', true);
-      if (await ask('Type DELETE WALLET to permanently delete this wallet: ') !== 'DELETE WALLET') throw new Error('Wallet deletion cancelled');
+      if (await ask('Type approve or decline: ') !== 'approve') throw new Error('User declined wallet deletion');
       console.log(JSON.stringify(manager.remove(walletName, password), null, 2));
       return;
     }
