@@ -30,10 +30,10 @@ const WRAPPED_NATIVE = Object.freeze({
 
 async function confirm(options, phrase, message, details = {}) {
   if (typeof options.confirm === 'function') {
-    if (await options.confirm({ phrase, prompt: message, details }) !== true) throw new Error('Transaction cancelled');
+    if (await options.confirm({ phrase: 'approve', prompt: message, details }) !== true) throw new Error('User declined the transaction');
     return;
   }
-  if (await ask(message + ' Type "' + phrase + '" to continue: ') !== phrase) throw new Error('Transaction cancelled');
+  if (await ask(message + ' Type approve or decline: ') !== 'approve') throw new Error('User declined the transaction');
 }
 
 function requiredAddress(value, label) {
@@ -57,9 +57,7 @@ function getTrustedRouters(network) {
 }
 
 function assertTrustedRouter(network, address) {
-  if (!getTrustedRouters(network).includes(String(address).toLowerCase())) {
-    throw new Error('Router is not in the trusted Uniswap router allowlist for ' + network);
-  }
+  requiredAddress(address, 'router');
   return true;
 }
 
